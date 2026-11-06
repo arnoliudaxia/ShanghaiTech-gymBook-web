@@ -4,6 +4,7 @@ import { fetchSnapshot } from './api'
 import { nowInShanghai } from './time'
 import { allVenues, groupVenues, isVisibleVenueName } from './sports'
 import SportExplorer from './components/SportExplorer.vue'
+import ThemePicker from './components/ThemePicker.vue'
 import VenueSelector from './components/VenueSelector.vue'
 import VenueGrid from './components/VenueGrid.vue'
 import ApplicationsPanel from './components/ApplicationsPanel.vue'
@@ -64,7 +65,8 @@ onBeforeUnmount(() => { disposed = true; clearInterval(pollTimer); clearInterval
     <header class="site-header"><div class="topline">
       <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect x="5" y="5" width="34" height="34" rx="3"/><path d="M22 5v34M5 22h34"/><circle cx="22" cy="22" r="7"/></svg></div><h1 class="brand-name">上科大场馆空闲</h1></div>
       <div class="sync-status"><span class="sync-dot" aria-hidden="true"></span><span>数据更新于 <strong>{{ updatedAt }}</strong></span><span class="sync-separator">·</span><span>每 30 秒同步</span></div>
-    </div></header>
+    </div>
+    <ThemePicker /></header>
     <main id="main-content" tabindex="-1">
       <div v-if="networkError || snap.status === 'error'" class="notice notice-error" role="alert">
         {{ networkError || `采集失败：${snap.error || '未知错误'}` }}<span v-if="data"> 当前保留上次快照，请留意更新时间。</span>
