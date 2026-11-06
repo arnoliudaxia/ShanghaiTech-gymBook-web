@@ -182,8 +182,11 @@ function markUnknown(application, message) {
 </template>
 
 <style scoped>
-.applications-panel { margin-bottom: 20px; }
-.panel-head { align-items: center; margin-bottom: 0; }
+.applications-panel { padding: 18px; margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.panel-head h2 { margin: 0; font-size: 16px; }
+.btn { padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.btn:disabled { cursor: not-allowed; opacity: .5; }
 .application-toolbar, .application-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .application-toolbar { justify-content: space-between; margin-top: 14px; }
 .hint, .application-details p { color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -192,14 +195,14 @@ function markUnknown(application, message) {
 .application-details { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 h3 { margin: 0 0 8px; font-size: 14px; }
 p { margin: 6px 0; }
-a { color: #7dd3fc; }
-.danger { color: #fecaca; border-color: rgba(248, 113, 113, .5); background: rgba(248, 113, 113, .1); }
-.danger:hover:not(:disabled) { background: rgba(248, 113, 113, .2); }
+a { color: var(--accent-soft-deep); }
+.tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.danger { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
 .application-confirm, .application-notice { padding: 14px; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; line-height: 1.7; overflow-wrap: anywhere; }
-.application-confirm, .warning { color: #fde68a; border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .06); }
-.application-warning { color: #fde68a !important; }
-.success { color: #a7f3d0; border-color: rgba(52, 211, 153, .35); }
+.application-confirm, .warning { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
+.application-warning { color: var(--error-text) !important; }
+.success { color: var(--available); border-color: var(--available); }
 .application-confirm .application-actions { margin-top: 12px; }
-button:focus-visible, a:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 4px; }
+button:focus-visible, a:focus-visible { outline-color: var(--accent-soft-deep); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

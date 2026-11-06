@@ -1,5 +1,8 @@
-export const fetchSnapshot = () =>
-  fetch('/api/availability').then((res) => res.json())
+export async function fetchSnapshot(signal) {
+  const response = await fetch('/api/availability', { signal })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.json()
+}
 
 /** 申请管理只读取申请列表，不触发空闲采集。保留 HTTP 状态以区分登录失效。 */
 async function applicationRequest(url, options) {
