@@ -109,6 +109,7 @@ async function confirmCancellation() {
         text: `${identity}：${result.state === 'ineligible' ? '当前不符合撤销条件' : '撤销未完成'}。${messageOf(result, '请刷新申请列表并在 OA 中核对状态。')}${result.stage ? `（阶段：${result.stage}）` : ''}${needsLogin(result) ? ' 请先完成 OA 登录。' : ''}`,
       }
     } else {
+      application.lastStage = result.stage
       markUnknown(application, messageOf(result, '服务未能确认最终删除结果。'))
     }
   } catch {
@@ -123,9 +124,12 @@ async function confirmCancellation() {
 
 function markUnknown(application, message) {
   uncertainIds.value.add(application.id)
+  const pendingManualDelete = application.lastStage === 'editable-form'
   feedback.value = {
     kind: 'warning',
-    text: `申请 ${application.requestId || application.id} 撤销结果未知。${message} 请勿重试撤销；点击“刷新申请列表”并打开 OA 核对最终状态。本页已禁用该申请的再次撤销。`,
+    text: pendingManualDelete
+      ? `申请 ${application.requestId || application.id}：已请求收回，未执行删除。请到 OA 手动删除；本站不会重复提交。`
+      : `申请 ${application.requestId || application.id} 撤销结果未知。${message} 请勿重试撤销；点击“刷新申请列表”并打开 OA 核对最终状态。本页已禁用该申请的再次撤销。`,
   }
 }
 </script>
@@ -157,7 +161,7 @@ function markUnknown(application, message) {
               <p>提交时间（北京时间）：<time :datetime="application.createdAt">{{ displayTime(application.createdAt) }}</time></p>
               <p v-if="application.venue || application.date || application.slotLabel || application.siteName">{{ [application.venue, application.date, application.slotLabel, application.siteName].filter(Boolean).join(' · ') }}</p>
               <p v-if="application.verificationMessage" :class="{ 'application-warning': application.canCancel === false }">{{ application.verificationMessage }}</p>
-              <p v-if="uncertainIds.has(application.id)" class="application-warning">结果未知，请勿重试；请刷新列表并在 OA 中核对。</p>
+              <p v-if="uncertainIds.has(application.id)" class="application-warning">{{ application.lastStage === 'editable-form' ? '已请求收回，未执行删除；请到 OA 手动删除，本站不会重试。' : '结果未知，请勿重试；请刷新列表并在 OA 中核对。' }}</p>
             </div>
             <div class="application-actions">
               <a v-if="application.url && oaUrl(application.url)" :href="oaUrl(application.url)" target="_blank" rel="noopener noreferrer">在 OA 查看<span class="sr-only">（新窗口）</span></a>
