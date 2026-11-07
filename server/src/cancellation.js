@@ -69,7 +69,26 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
           }
           return prior ? { ...prior, replayBlocked: true } : outcome('rejected')
         }
-        // Unknown prior mutations can be reconciled by deletion proof above, never replayed.
+        // 已收回但当时未取得删除表单：仅在用户再次明确确认且实时页面通过全部身份校验后，
+        // 从原删除步骤恢复；不重复强制收回。已发出 delete 的未知结果仍禁止重放。
+        let form = null, current = null
+        if (prior?.step === 'editable-form') {
+          const editable = live.responses.map(response => ({ response, form: editableDeleteForm(response, key, own, live.workflowId) })).find(item => item.form)
+          if (!editable) return { ...prior, replayBlocked: true }
+          form = editable.form
+          current = editable.response
+          step = 'delete'
+          form.set('src', 'delete')
+          await save(outcome('unknown'))
+          await send(`${OA_BASE}/workflow/request/RequestOperation.jsp`, {
+            method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', referer: current.url }, body: form.toString(),
+          })
+          step = 'verify-deleted'
+          const view = await get(`${OA_BASE}/workflow/request/ViewRequest.jsp?requestid=${key}`)
+          const deleted = await confirmedDeleted(view)
+          return await save(outcome(deleted ? 'cancelled' : 'unknown'))
+        }
+        // Other unknown mutations can be reconciled by deletion proof above, never replayed.
         if (prior) return { ...prior, replayBlocked: true }
         // Portal RUNNING establishes pending. OA must still expose a native retract action;
         // an approval node title need not contain the literal words 待审批.
@@ -95,23 +114,12 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
         await save(outcome('unknown')); mutation = true
         const rb = await get(retract)
         step = 'editable-form'
-        let current = rb, form = null
+        current = rb
         const seen = new Set()
         for (let n = 0; n < 4; n++) {
           if (current.status < 200 || current.status >= 400 || parseBookingResponse(current).state === 'failed') break
-          if (current.status === 200 && requestEvidence(current, key, { field31876: own, workflowid: live.workflowId }) &&
-              /doDelete\s*\(/.test(current.text)) {
-            const forms = [...current.text.matchAll(/<form\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/form\s*>/gi)]
-            const matching = forms.filter(m => {
-              const a = attributes(`<form ${m[1]}>`)
-              return new URL(a.action || '', current.url).href === `${OA_BASE}/workflow/request/RequestOperation.jsp` && (a.method || '').toLowerCase() === 'post'
-            })
-            if (matching.length === 1) {
-              const p = successfulControls(matching[0][2])
-              if (uniqueValue(p, 'requestid') === key && uniqueValue(p, 'workflowid') === live.workflowId &&
-                  uniqueValue(p, 'field31876') === own && uniqueValue(p, 'nodetype') === '0') { form = p; break }
-            }
-          }
+          form = editableDeleteForm(current, key, own, live.workflowId)
+          if (form) break
           const parsed = parseBookingResponse(current)
           const frames = [...(current.text || '').matchAll(/<iframe\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].map(m => attributes(`<iframe ${m[1]}>`).src).filter(Boolean)
           const next = [...parsed.navigations, ...frames].map(u => safeResultUrl(u, current.url)).find(u => u && new URL(u).searchParams.get('requestid') === key && !seen.has(u) && /\/(?:ViewRequest|ViewRequestIframe|ManageRequestNoForm|ManageRequestNoFormIframe)\.jsp$/.test(new URL(u).pathname))
@@ -142,11 +150,32 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
   }
 }
 
+/** 只接受同一张本人待办的可编辑表单；不执行 OA 脚本，也不信任客户端字段。 */
+function editableDeleteForm(response, requestId, own, workflowId) {
+  if (response.status !== 200 || !requestEvidence(response, requestId, { field31876: own, workflowid: workflowId }) ||
+      !/doDelete\s*\(/.test(response.text)) return null
+  const forms = [...response.text.matchAll(/<form\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/form\s*>/gi)]
+  const matching = forms.filter(m => {
+    const a = attributes(`<form ${m[1]}>`)
+    return new URL(a.action || '', response.url).href === `${OA_BASE}/workflow/request/RequestOperation.jsp` && (a.method || '').toLowerCase() === 'post'
+  })
+  if (matching.length !== 1) return null
+  const form = successfulControls(matching[0][2])
+  return uniqueValue(form, 'requestid') === requestId && uniqueValue(form, 'workflowid') === workflowId &&
+    uniqueValue(form, 'field31876') === own && uniqueValue(form, 'nodetype') === '0' ? form : null
+}
+
 function publicOutcome(result) {
   const state = result.state === 'cancelled' ? 'cancelled' : ['unknown', 'busy'].includes(result.state) ? 'unknown' : 'ineligible'
+  const unknownMessages = {
+    retract: '已发出强制收回请求，但结果未确认；尚未执行删除，请到 OA 核实。请勿重复操作',
+    'editable-form': '已请求强制收回，但未取得可安全提交的删除表单；尚未执行删除，请在 OA 中手动删除',
+    delete: '已发出删除请求，但删除结果未确认，请到 OA 核实；请勿重复操作',
+    'verify-deleted': '已发出删除请求，但尚未取得删除凭证，请到 OA 核实；请勿重复操作',
+  }
   return { ok: state === 'cancelled', state, requestId: result.requestId,
     stage: result.step, message: state === 'cancelled' ? 'OA 流程单已确认删除；不代表场地或 OA 限额已释放' :
-      state === 'unknown' ? '取消结果不确定，请到 OA 核实；请勿重复操作' : '该申请当前不符合取消条件',
+      state === 'unknown' ? (unknownMessages[result.step] || '取消结果不确定，请到 OA 核实；请勿重复操作') : '该申请当前不符合取消条件',
     ...(result.replayBlocked ? { replayBlocked: true } : {}) }
 }
 

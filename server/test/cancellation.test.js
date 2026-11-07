@@ -102,6 +102,31 @@ test('post-retract ViewRequest wrapper can reach the readonly ViewRequestIframe 
   assert.equal(h.calls.filter(c => c.method === 'POST').length, 1)
   assert.ok(h.calls.some(c => c.url.includes('ViewRequestIframe.jsp')))
 })
+test('editable-form interruption resumes deletion only after fresh identity checks, without retract replay', async () => {
+  const h = harness({ editWorkflow: '14862' })
+  assert.equal((await h.service.cancelApplication({ id: 'task-1', requestId: rid })).stage, 'editable-form')
+  assert.equal(h.calls.filter(c => c.url === retractUrl).length, 1)
+  assert.equal(h.calls.filter(c => c.method === 'POST').length, 0)
+  // 模拟稍后 OA 已呈现同一申请的正确删除表单。
+  h.calls.length = 0
+  h.service = createCancellationService({
+    listPendingApplications: async () => [{ id: 'task-1', requestId: rid, title: '学生和教工场馆借用申请-测试', status: 'pending' }],
+    getOwnApplicantId: async () => own, journal: h.journal,
+    transport: async (url, init) => {
+      h.calls.push({ url, ...init })
+      if (init.method === 'POST') return response(url, '删除成功')
+      if (h.calls.some(c => c.method === 'POST')) {
+        if (url.includes('/notice/Deleted.jsp')) return response(url, DELETED_MARKER)
+        return response(url, '', 302, '/notice/Deleted.jsp?showtype=wf')
+      }
+      return response(url, url === viewUrl ? `<iframe src='${editUrl}'></iframe>` : edit)
+    },
+  })
+  assert.equal((await h.service.cancelApplication({ id: 'task-1', requestId: rid })).state, 'cancelled')
+  assert.equal(h.calls.filter(c => c.url === retractUrl).length, 0)
+  assert.equal(h.calls.filter(c => c.method === 'POST').length, 1)
+})
+
 test('transport failure at mutation is unknown and never replayed', async () => {
   const h = harness({failAt:2})
   assert.equal((await h.service.cancelApplication({id:'task-1',requestId:rid})).state,'unknown')
