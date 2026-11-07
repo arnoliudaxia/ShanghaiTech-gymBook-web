@@ -1,13 +1,12 @@
 <script setup>
 import { nextTick, onBeforeUnmount, ref } from 'vue'
-import { auth, login, logout, refreshSession } from '../auth'
+import { auth, login, logout } from '../auth'
 const dialog = ref(null)
 const trigger = ref(null)
 const usernameInput = ref(null)
 const username = ref('')
 const password = ref('')
 const error = ref('')
-const checking = ref(false)
 function clearPassword() { password.value = '' }
 async function open() {
   error.value = ''
@@ -29,27 +28,25 @@ async function signOut() {
   clearPassword()
   try { await logout() } catch { error.value = '退出未确认。个人界面已清空，请检查账号状态；浏览器会话可能仍有效。' }
 }
-async function check() {
-  checking.value = true
-  error.value = ''
-  try { await refreshSession() } catch { error.value = '无法确认账号状态，请稍后再试。' }
-  finally { checking.value = false }
-}
 onBeforeUnmount(clearPassword)
 </script>
 <template>
-  <button ref="trigger" class="account-trigger" type="button" aria-haspopup="dialog" aria-controls="account-dialog" @click="open">
-    账号设置 · {{ auth.busy ? '处理中…' : auth.authenticated ? auth.user.account : '未登录' }}
+  <button ref="trigger" class="account-trigger" :class="{ 'is-authenticated': auth.authenticated }" type="button" :aria-label="`账号设置 · ${auth.authenticated ? '个人账号 · ' + auth.user.account : '登录个人账号'}${auth.busy ? ' · 处理中…' : ''}`" aria-haspopup="dialog" aria-controls="account-dialog" @click="open">
+    <svg class="account-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2" /></svg>
+    <span class="account-trigger-copy">
+      <span class="account-trigger-title">{{ auth.authenticated ? '个人账号' : '登录个人账号' }}</span>
+      <span class="account-trigger-detail">{{ auth.authenticated ? auth.user.account : '预约 · 申请 · 撤销' }}</span>
+    </span>
+    <span class="account-trigger-state">{{ auth.busy ? '处理中…' : auth.authenticated ? '已登录' : '登录 →' }}</span>
   </button>
   <dialog id="account-dialog" ref="dialog" class="account-dialog" aria-labelledby="account-heading" aria-describedby="account-help" @cancel="clearPassword" @close="clearPassword">
-    <header class="account-heading"><h2 id="account-heading">个人账号设置</h2><button type="button" class="account-close" aria-label="关闭账号设置" @click="close">×</button></header>
-    <p id="account-help">公共账号只用于查询空闲。预约、申请与撤销需登录你自己的账号；浏览器标签页共享登录身份。</p>
-    <p>密码仅经 HTTPS 提交至后端（回环 localhost / 127.0.0.1 / [::1] 本地开发允许 HTTP），不保存在浏览器存储。个人会话仅在后端内存中，使用 HttpOnly 浏览器会话 cookie；退出、过期或服务重启后需重新登录。</p>
+    <header class="account-heading"><h2 id="account-heading">{{ auth.authenticated ? '个人账号' : '登录个人账号' }}</h2><button type="button" class="account-close" aria-label="关闭账号设置" @click="close"><span aria-hidden="true">×</span> 关闭</button></header>
+    <p id="account-help" class="account-intro">{{ auth.authenticated ? '管理你的登录身份与个人预约。' : '使用自己的账号预约场馆、提交申请或撤销。' }}</p>
     <p v-if="!auth.ready" role="status">正在检查登录状态…</p>
     <p v-if="auth.busy" role="status">正在处理账号请求，请稍候。不会自动重试。</p>
     <p v-if="error || auth.error" class="account-error" role="alert">{{ error || auth.error }}</p>
     <template v-if="auth.authenticated">
-      <p role="status">当前个人账号：<strong>{{ auth.user.account }}</strong></p>
+      <p class="account-identity" role="status">当前个人账号<strong>{{ auth.user.account }}</strong></p>
       <button class="btn-primary" type="button" :disabled="auth.busy" @click="signOut">退出个人账号</button>
       <p>切换账号请先退出。切换后将清空联系人、申请列表、配额和预约选择。</p>
     </template>
@@ -60,23 +57,45 @@ onBeforeUnmount(clearPassword)
       <input id="account-password" v-model="password" name="password" type="password" autocomplete="current-password" required :disabled="auth.busy" />
       <button class="btn-primary" type="submit" :disabled="auth.busy || !auth.ready">{{ auth.busy ? '登录中…' : '登录个人账号' }}</button>
     </form>
-    <button class="account-check" type="button" :disabled="auth.busy || checking" @click="check">{{ checking ? '检查中…' : '重新检查账号状态' }}</button>
+    <div class="account-privacy">
+      <p>密码不保存在浏览器。退出或会话过期后需重新登录。</p>
+      <details>
+        <summary>登录与安全说明</summary>
+        <p>公共账号仅用于查询空闲；浏览器标签页共享登录身份。个人会话仅保存在后端内存中，服务重启后需重新登录。</p>
+        <p>密码经 HTTPS 提交，使用 HttpOnly 浏览器会话 cookie。本地开发的回环地址 localhost / 127.0.0.1 / [::1] 允许 HTTP。</p>
+      </details>
+    </div>
   </dialog>
 </template>
 <style scoped>
-.account-trigger, .account-close, .account-check { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--surface); padding: 9px 12px; cursor: pointer; }
-.account-trigger { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; }
+.account-trigger, .account-close { font: inherit; cursor: pointer; }
+.account-trigger { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; min-height: 70px; padding: 14px 18px; border: 1px solid var(--ink); border-radius: 14px; background: var(--ink); color: #fff; text-align: left; box-shadow: 0 4px 12px var(--day-line); }
+.account-trigger:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.account-icon { width: 26px; height: 26px; flex: none; }
+.account-trigger-copy { display: grid; gap: 4px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.account-trigger-title { font-size: 16px; font-weight: 800; line-height: 1.4; }
+.account-trigger-detail { font-size: 12px; line-height: 1.5; }
+.account-trigger-state { flex: none; font-size: 12px; font-weight: 700; }
+.account-trigger.is-authenticated { background: var(--surface); color: var(--ink); border-width: 2px; }
+.account-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font-size: 13px; }
+.account-close span { font-size: 22px; line-height: 1; }
 .account-dialog { box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
 .account-dialog::backdrop { background: #10251bcc; }
 .account-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-h2 { margin: 0; font-size: 20px; }
+h2 { margin: 0; font-size: 23px; overflow-wrap: anywhere; }
 p { font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+.account-intro { margin: 12px 0 24px; color: var(--muted); font-size: 14px; }
+.account-identity { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.account-identity strong { font-size: 18px; }
+.account-privacy { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
+.account-privacy > p { margin: 0 0 10px; }
+summary { width: fit-content; padding: 5px 0; cursor: pointer; font-size: 12px; }
 form { display: grid; gap: 10px; }
-label { font-size: 13px; }
+label { font-size: 13px; font-weight: 700; }
 input { box-sizing: border-box; min-width: 0; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
-form button { margin-top: 8px; }
+form button { margin-top: 8px; min-height: 46px; }
+@media (max-width: 560px) { .account-dialog { padding: 20px; } }
 .account-error { color: var(--error-text); }
-.account-check { margin-top: 16px; font-size: 12px; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--accent-soft-deep); outline-offset: 3px; }
 </style>

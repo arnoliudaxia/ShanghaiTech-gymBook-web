@@ -112,7 +112,14 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
     return { rules, source, stop() {}, describe: () => [] }
   }
 
-  const arm = (rule) => {
+  let stopped = false
+  let generation = 0
+  let reloadTimer = null
+  let watchListener = null
+  const isActive = (version) => !stopped && version === generation
+
+  const arm = (rule, version = generation) => {
+    if (!isActive(version)) return
     const next = nextRun(rule.cron, new Date())
     rule.nextRunAt = next
     if (!next) {
@@ -121,6 +128,8 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
     }
     const delay = Math.max(1000, next.getTime() - Date.now())
     rule.timer = setTimeout(async () => {
+      if (!isActive(version)) return
+      rule.timer = null
       if (rule.running) {
         onLog(`[cron] 上一轮仍在进行，跳过 ${rule.expression} 本次触发`)
       } else {
@@ -135,7 +144,8 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
           rule.running = false
         }
       }
-      arm(rule)
+      // handler 可能跨越 reload / stop；旧代规则不得重新挂载。
+      arm(rule, version)
     }, delay)
     if (rule.timer.unref) rule.timer.unref()
   }
@@ -146,27 +156,30 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
   }
 
   // 监听文件变化：直接改 cron.txt 即可生效，无需重启服务（env 覆盖时不监听）
-  let reloading = false
   if (!source.startsWith('cron.txt')) return finish()
-  fs.watchFile(DEFAULT_FILE, { interval: 2000 }, () => {
-    if (reloading) return
-    reloading = true
-    setTimeout(() => {
-      reloading = false
-      for (const r of rules) if (r.timer) clearTimeout(r.timer)
+  watchListener = () => {
+    if (stopped || reloadTimer !== null) return
+    reloadTimer = setTimeout(() => {
+      reloadTimer = null
+      if (stopped) return
+      let fresh
       try {
-        const fresh = loadRules()
-        rules.length = 0
-        rules.push(...fresh)
-        for (const rule of rules) arm(rule)
-        onLog(`[cron] 规则文件已更新，当前 ${rules.length} 条规则：` +
-          (rules.map((r) => `${r.expression} → ${fmt(r.nextRunAt)}`).join('；') || '无（自动刷新已停用）'))
+        // 先完整解析：无效配置不能取消现有 timer 或重复 arm 正在执行的规则。
+        fresh = loadRules()
       } catch (err) {
         onLog(`[cron] 规则文件改动无效，保持原规则：${err.message}`)
-        for (const rule of rules) arm(rule)
+        return
       }
+      generation++
+      for (const r of rules) if (r.timer) clearTimeout(r.timer)
+      rules.length = 0
+      rules.push(...fresh)
+      for (const rule of rules) arm(rule)
+      onLog(`[cron] 规则文件已更新，当前 ${rules.length} 条规则：` +
+        (rules.map((r) => `${r.expression} → ${fmt(r.nextRunAt)}`).join('；') || '无（自动刷新已停用）'))
     }, 300)
-  })
+  }
+  fs.watchFile(DEFAULT_FILE, { interval: 2000 }, watchListener)
 
   return finish()
 
@@ -175,7 +188,12 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
       source,
       rules,
       stop() {
-        fs.unwatchFile(DEFAULT_FILE)
+        if (stopped) return
+        stopped = true
+        generation++
+        if (watchListener) fs.unwatchFile(DEFAULT_FILE, watchListener)
+        if (reloadTimer !== null) clearTimeout(reloadTimer)
+        reloadTimer = null
         for (const r of rules) if (r.timer) clearTimeout(r.timer)
       },
       describe: () =>

@@ -79,10 +79,10 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
       <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect x="5" y="5" width="34" height="34" rx="3"/><path d="M22 5v34M5 22h34"/><circle cx="22" cy="22" r="7"/></svg></div><h1 class="brand-name">上科大场馆空闲</h1></div>
       <div class="sync-status"><span class="sync-dot" aria-hidden="true"></span><span>数据更新于 <strong>{{ updatedAt }}</strong></span><span class="sync-separator">·</span><span>每 30 秒同步</span></div>
     </div>
-    <div class="header-tools"><ThemePicker /><AccountPanel /></div></header>
+    <div class="header-tools"><div class="header-appearance"><ThemePicker /></div><div class="header-account"><AccountPanel /></div></div></header>
     <main id="main-content" tabindex="-1">
       <p v-if="auth.error" class="notice notice-error" role="alert">{{ auth.error }}</p>
-      <p v-else-if="!auth.authenticated" class="notice" role="status">{{ !auth.ready ? '正在检查个人登录状态…' : '当前为公共查询模式。可查看空闲详情；预约、申请与撤销请先在页首「账号设置」登录。' }}</p>
+      <p v-else-if="!auth.authenticated" class="notice" role="status">{{ !auth.ready ? '正在检查个人登录状态…' : '当前为公共查询模式。可查看空闲详情；预约、申请与撤销请点击页首「登录个人账号」。' }}</p>
       <div v-if="networkError || snap.status === 'error'" class="notice notice-error" role="alert">
         {{ networkError || `采集失败：${snap.error || '未知错误'}` }}<span v-if="data"> 当前保留上次快照，请留意更新时间。</span>
       </div>
