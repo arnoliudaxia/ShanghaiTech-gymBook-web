@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createCancellationService } from '../src/cancellation.js'
 import { successfulControls, readOwnRequest, requestEvidence, verifySubmissionRequest, OA_BASE, DELETED_MARKER } from '../src/oa-request.js'
 
+const memoryLock = () => { let held = false; return { acquire() { if (held) return null; held = true; return () => { held = false } } } }
 const rid = '12345', own = '999'
 const fields = { requestid: rid, workflowid: '43364', field31876: own, field32340: '6', field31901: '2026-11-09', field31902: '3', field31883: '63_25', nodetype: '0' }
 const inputs = (o = fields) => Object.entries(o).map(([k,v]) => `<input name='${k}' value='${v}'>`).join('')
@@ -15,6 +16,7 @@ const response = (url, text, status = 200, location = '') => ({url,text,status,l
 function harness({ failAt, scaffold = false, wrong = false, marker = true, alreadyDeleted = false, workflow = '43364', editWorkflow = workflow, viewFrameAfterRetract = false } = {}) {
   const calls = [], journal = new Map(), persisted = []
   const service = createCancellationService({
+    lock: memoryLock(),
     listPendingApplications: async () => [{ id: 'task-1', requestId: rid, title: '学生和教工场馆借用申请-测试', status: 'pending' }],
     getOwnApplicantId: async () => own, journal, persist: async (...v) => persisted.push(v),
     transport: async (url, init) => {
@@ -110,6 +112,7 @@ test('editable-form interruption resumes deletion only after fresh identity chec
   // 模拟稍后 OA 已呈现同一申请的正确删除表单。
   h.calls.length = 0
   h.service = createCancellationService({
+    lock: memoryLock(), persist: async (...args) => h.persisted.push(args),
     listPendingApplications: async () => [{ id: 'task-1', requestId: rid, title: '学生和教工场馆借用申请-测试', status: 'pending' }],
     getOwnApplicantId: async () => own, journal: h.journal,
     transport: async (url, init) => {
@@ -170,6 +173,37 @@ test('untrusted task, scaffold, or wrong applicant never mutates', async () => {
   assert.equal((await h.service.cancelApplication({id:'not-own',requestId:rid})).state,'ineligible')
   assert.equal(h.calls.length,0)
 })
+test('resumed delete transport loss is durably unknown and cannot replay', async () => {
+  const journal = new Map([[rid, { state: 'unknown', step: 'editable-form', requestId: rid }]])
+  let posts = 0
+  const service = createCancellationService({
+    lock: memoryLock(), journal, persist: async () => {},
+    listPendingApplications: async () => [{ id: 'task-1', requestId: rid, title: '学生和教工场馆借用申请-测试', status: 'pending' }],
+    getOwnApplicantId: async () => own,
+    transport: async (url, init) => {
+      if (init.method === 'POST') { posts++; throw Error('connection lost after delete sent') }
+      return response(url, edit)
+    },
+  })
+  const result = await service.cancelApplication({ id: 'task-1', requestId: rid })
+  assert.equal(result.state, 'unknown'); assert.equal(result.stage, 'delete')
+  assert.equal(journal.get(rid).step, 'delete')
+  assert.equal((await service.cancelApplication({ id: 'task-1', requestId: rid })).replayBlocked, true)
+  assert.equal(posts, 1)
+})
+
+test('cancellation storage failure cannot emit retract or delete', async () => {
+  let requests = 0
+  const service = createCancellationService({
+    lock: memoryLock(), journal: { get: () => null, set: () => { throw Error('disk full') } }, persist: async () => {},
+    listPendingApplications: async () => [{ id: 'task-1', requestId: rid, title: '学生和教工场馆借用申请-测试', status: 'pending' }],
+    getOwnApplicantId: async () => own,
+    transport: async (url) => { requests++; assert.equal(url, viewUrl); return response(url, live) },
+  })
+  assert.equal((await service.cancelApplication({ id: 'task-1', requestId: rid })).state, 'ineligible')
+  assert.equal(requests, 1)
+})
+
 test('per-request mutex prevents concurrent mutation', async () => {
   const h = harness()
   const a = h.service.cancelApplication({id:'task-1',requestId:rid})

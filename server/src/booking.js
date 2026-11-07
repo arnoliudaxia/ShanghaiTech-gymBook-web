@@ -7,17 +7,12 @@
  *   3. POST RequestOperation.jsp  → 提交
  *
  * 安全性约定：
- *   - 默认 dry-run，只有显式 confirm=true 才真正提交
+ *   - 仅显式注入个人依赖后可提交；CLI 与无依赖的兼容导出 fail closed
  *   - 不做自动重试：提交无幂等性，重复 POST 会生成多张申请单
  */
-import './env.js'
-import fs from 'node:fs'
-import path from 'node:path'
-import { ROOT } from './env.js'
 import { SLOTS } from './oa.js'
-import { ensureSession, oaReadonlyFetch } from './service.js'
 import { decodeEntities, submissionPayload, followBookingResults, bookingOutcome } from './booking-response.js'
-import { createBookingDiagnostics } from './booking-diagnostics.js'
+import { createHash } from 'node:crypto'
 import { verifySubmissionRequest } from './oa-request.js'
 import { bookingDatePolicy } from '../../shared/booking-date.mjs'
 import { bookingFieldsError } from '../../shared/booking-fields.mjs'
@@ -38,6 +33,15 @@ export const THIRD_PARTY = { 有: '0', 无: '1' }
 
 export class BookingError extends Error {}
 
+// Reject aliases rather than letting Number()/URLSearchParams coerce them into
+// a different wire value or journal key for the same OA slot.
+function canonicalSlot(slot) {
+  const numeric = typeof slot === 'number' || typeof slot === 'string' ? Number(slot) : NaN
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= SLOTS.length &&
+      (typeof slot === 'number' || String(numeric) === slot)) return String(numeric)
+  throw new BookingError(`非法时段（应为 1..${SLOTS.length} 的整数或规范整数字符串）`)
+}
+
 export function validateBookingFields(fields) {
   const message = bookingFieldsError(fields)
   if (message) throw new BookingError(message)
@@ -52,44 +56,38 @@ export function validateBookingDate(date, now = new Date()) {
  * 本地记账仅为限额提示，不代表 OA 的实时校验结果。
  * 只有明确成功的响应才记账；历史树复核记录不构成成功证明。
  */
-const BOOKINGS_FILE = path.join(ROOT, 'server/data/bookings.json')
+function unavailable() { throw new BookingError('请先通过网页个人登录；个人身份依赖未配置') }
 
 const cstToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
-export function listBookings() {
-  try {
-    return JSON.parse(fs.readFileSync(BOOKINGS_FILE, 'utf8'))
-  } catch {
-    return []
-  }
+export const listBookings = unavailable
+export const quotaOf = unavailable
+export const recordBooking = unavailable
+export const markBookingCancellation = unavailable
+export async function fetchFormFields() { unavailable() }
+export async function prepareBooking(options) { buildPayload(options); unavailable() }
+export async function submitBooking(payload) {
+  validateBookingDate(payload?.field31901)
+  validateBookingFields({ owner: payload?.field31888, phone: payload?.field31889, people: payload?.field31884 })
+  canonicalSlot(payload?.field31902)
+  unavailable()
 }
+export const verifyBooking = unavailable
+
+export function createBookingService({ ensureSession, oaReadonlyFetch, transport, listBookings, recordBooking, markBookingCancellation,
+  journal, lock, assertActive = () => {} } = {}) {
+  if ([ensureSession, oaReadonlyFetch, transport, listBookings, recordBooking, markBookingCancellation, lock?.acquire, journal?.get, journal?.set].some(fn => typeof fn !== 'function')) unavailable()
+
 
 /** 今天该场馆类型是否已经成功约过（OA 的限额口径：场馆类型 × 申请人 × 当天申请） */
-export function quotaOf(venueType) {
+function quotaOf(venueType) {
   const today = cstToday()
   const hit = listBookings().filter((b) => b.venueType === venueType && b.applyDate === today && b.cancellation?.state !== 'cancelled')
   return { used: hit.length > 0, today, bookings: hit }
 }
 
-export function recordBooking(entry) {
-  const list = listBookings()
-  list.push({ ...entry, applyDate: cstToday(), at: new Date().toISOString() })
-  fs.mkdirSync(path.dirname(BOOKINGS_FILE), { recursive: true })
-  fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(list, null, 2), 'utf8')
-}
 
-/** Preserve history. Only confirmed deletion excludes a record from the local hint. */
-export function markBookingCancellation(requestId, outcome) {
-  const list = listBookings()
-  for (const booking of list) {
-    if (String(booking.requestId) === String(requestId)) {
-      booking.cancellation = { ...outcome, at: new Date().toISOString() }
-    }
-  }
-  fs.mkdirSync(path.dirname(BOOKINGS_FILE), { recursive: true })
-  fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(list, null, 2), 'utf8')
-}
 
 const chineseNow = () =>
   new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -97,9 +95,8 @@ const chineseNow = () =>
     .replace(/\//g, '-')
 
 /** 时段 id（1..11）→ { start: '11:00', end: '12:00' } */
-function slotTimes(slot) {
-  const label = SLOTS[Number(slot) - 1]
-  if (!label) throw new BookingError(`非法时段：${slot}（应为 1..${SLOTS.length}）`)
+function slotTimesInternal(slot) {
+  const label = SLOTS[Number(canonicalSlot(slot)) - 1]
   const [start, end] = label.split('-')
   return { start, end }
 }
@@ -108,7 +105,7 @@ function slotTimes(slot) {
 const decode = decodeEntities
 
 /** 把表单里所有 input 的 name→value 抽出来（含 hidden），保留原始顺序无关 */
-export function parseFormInputs(html) {
+function parseInputs(html) {
   const out = {}
   const re = /<input\b([^>]*)>/gi
   let m
@@ -129,7 +126,7 @@ export function parseFormInputs(html) {
 }
 
 async function oaFetch(url, cookie, init = {}) {
-  const res = await fetch(url, {
+  return transport(url, {
     ...init,
     headers: {
       'user-agent': UA,
@@ -140,17 +137,16 @@ async function oaFetch(url, cookie, init = {}) {
     redirect: 'manual',
     signal: AbortSignal.timeout(30000),
   })
-  const text = await res.text()
-  return { res, text }
 }
 
 /** 取一份空白表单的原始字段（每次调用都会生成新的防重 token） */
-export async function fetchFormFields() {
+async function fetchFormFields() {
+  assertActive()
   const { res, text, cookie } = await oaReadonlyFetch(FORM_URL)
   if (res.status !== 200) throw new BookingError(`取表单失败：HTTP ${res.status}`)
   if (!text.includes('RequestOperation.jsp')) throw new BookingError('取表单失败：返回内容不是预约表单')
 
-  const fields = parseFormInputs(text)
+  const fields = parseInputs(text)
   const tokenKey = Object.keys(fields).find((k) => k.endsWith('_addrequest_submit_token'))
   if (!tokenKey) throw new BookingError('取表单失败：未找到防重 token')
   if (!fields.field31876) throw new BookingError('取表单失败：未取到申请人 userid')
@@ -172,18 +168,18 @@ export async function fetchFormFields() {
  * @param {string} [o.phone]    联系电话
  * @param {string} [o.thirdParty] 有无第三方服务
  */
-export function buildPayload(o, now = new Date()) {
+function buildPayloadInternal(o, now = new Date()) {
   const venueType = VENUE_TYPES[o.venue] ?? (o.venue ? null : null)
   if (!venueType) throw new BookingError(`未知场馆类型：${o.venue}（可选 ${Object.keys(VENUE_TYPES).join('/')}）`)
   validateBookingDate(o.date, now)
   if (!o.siteId) throw new BookingError('缺少场地树节点 id（siteId）')
   validateBookingFields(o)
 
-  const { start, end } = slotTimes(o.slot)
+  const { start, end } = slotTimesInternal(o.slot)
   return {
     field32340: venueType,
     field31901: o.date,
-    field31902: String(o.slot),
+    field31902: canonicalSlot(o.slot),
     field31883: o.siteId,
     field31884: String(o.people ?? 1),
     field31885: PERSON_TYPES[o.personType ?? '学生'] ?? '0',
@@ -199,63 +195,41 @@ export function buildPayload(o, now = new Date()) {
  * 准备一次预约：返回可直接展示的提交方案（默认不提交）
  * @returns {{ payload: Record<string,string>, submitUrl: string, overrides: object }}
  */
-export async function prepareBooking(o) {
+async function prepareBooking(o) {
   // Reject locally before authentication or fetching a fresh OA form/token.
-  const overrides = buildPayload(o)
+  const overrides = buildPayloadInternal(o)
   const { fields } = await fetchFormFields()
   const payload = submissionPayload(fields, { ...overrides, field31878: chineseNow() })
   return { payload, overrides, submitUrl: SUBMIT_URL, tokenKey: Object.keys(fields).find((k) => k.endsWith('_addrequest_submit_token')) }
 }
 
-/**
- * 事后核验：重新查一次场地树，看目标场地是否已从可约列表消失。
- * 仅为补充证据：消失可能是他人预约，仍可约也不能单独证明提交失败。
- * @returns {'gone'|'still-free'|'unknown'}
- */
-export async function verifyBooking({ venueId, cat, date, slot, siteName, tries = 3, gap = 2500 }) {
-  const { TreeClient } = await import('./oa.js')
-  const tree = new TreeClient(await ensureSession())
-  let last = 'unknown'
-  for (let i = 0; i < tries; i++) {
-    const courts = await tree.cell({ id: venueId, cat: String(cat), isParent: true }, date, Number(slot))
-    if (courts === null) last = 'unknown'
-    else if (!courts.includes(siteName)) return 'gone'
-    else last = 'still-free'
-    if (i < tries - 1) await new Promise((r) => setTimeout(r, gap))
-  }
-  return last
-}
-
 /** 真正提交一次（无重试！），之后仅允许有界的只读结果页 GET。 */
-export async function submitBooking(payload, verify) {
+async function submitOnce(payload) {
   // Validate the actual wire payload, not caller metadata or a previous prepare.
-  const outgoing = submissionPayload(payload)
+  const outgoing = { ...submissionPayload(payload), field31902: canonicalSlot(payload?.field31902) }
   validateBookingDate(outgoing.field31901)
   validateBookingFields({ owner: outgoing.field31888, phone: outgoing.field31889, people: outgoing.field31884 })
   const cookie = await ensureSession()
   // Authentication may cross midnight: recheck immediately before the only POST.
   validateBookingDate(outgoing.field31901)
-  const diagnostics = createBookingDiagnostics(ROOT)
+  // Personal raw diagnostics are deliberately disabled.
   const response = (url, { res, text }) => ({
     status: res.status, headers: Object.fromEntries(res.headers),
     location: res.headers.get('location') ?? '', url: res.url || url, text,
   })
+  assertActive()
   const initial = response(SUBMIT_URL, await oaFetch(SUBMIT_URL, cookie, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', referer: FORM_URL },
     body: new URLSearchParams(outgoing).toString(),
   }))
-  diagnostics.save(initial)
   let parsed = await followBookingResults(initial,
-    async (url) => response(url, await oaFetch(url, cookie, { method: 'GET' })),
-    { onResponse: (r) => diagnostics.save(r) })
+    async (url) => response(url, await oaFetch(url, cookie, { method: 'GET' })))
   parsed = await verifySubmissionRequest(parsed,
     async (url) => {
       const r = response(url, await oaFetch(url, cookie, { method: 'GET' }))
-      diagnostics.save(r)
       return r
     }, outgoing)
-  diagnostics.finish(parsed.finalUrl)
   const verified = null // Tree availability is not submission evidence.
   return {
     // These refer to the original POST, never overwritten by a result-page GET.
@@ -266,4 +240,45 @@ export async function submitBooking(payload, verify) {
   }
 }
 
-export { slotTimes }
+async function submitBooking(payload) {
+  assertActive()
+  const outgoing = { ...submissionPayload(payload), field31902: canonicalSlot(payload?.field31902) }
+  validateBookingDate(outgoing.field31901)
+  validateBookingFields({ owner: outgoing.field31888, phone: outgoing.field31889, people: outgoing.field31884 })
+  // Tokens and account/session secrets are intentionally not part of this key.
+  // Stable target only: changing contact/people/token must not bypass unknown.
+  // A prior success permits a new explicit attempt only after its exact OA
+  // requestId is locally recorded as confirmed cancelled.
+  const businessKeys = ['field31876', 'field32340', 'field31901', 'field31902', 'field31883']
+  const normalized = Object.fromEntries(businessKeys.map(k => [k, String(outgoing[k] ?? '').trim().normalize('NFKC')]))
+  const key = 'booking:' + createHash('sha256').update(JSON.stringify(normalized)).digest('hex')
+  const release = lock.acquire()
+  if (!release) return { ok: false, state: 'unknown', replayBlocked: true, message: '同账号操作进行中，请稍后核查' }
+  try {
+    const prior = await journal.get(key)
+    if (prior?.state === 'ok') {
+      const cancelled = prior.requestId && listBookings().some(row => String(row.requestId) === String(prior.requestId) && row.cancellation?.state === 'cancelled')
+      if (!cancelled) return { ok: false, state: 'unknown', requestId: prior.requestId, replayBlocked: true,
+        message: `该目标已有已确认提交的申请${prior.requestId ? '（' + prior.requestId + '）' : ''}；本次未提交新申请，请到 OA 核查` }
+    } else if (prior && !['failed', 'rejected'].includes(prior.state)) return { ...prior, ok: false, replayBlocked: true }
+    // Check all persistence before any mutation. Never replay after an ambiguous POST.
+    await journal.set(key, { ok: false, state: 'unknown', message: '提交结果未知，请到 OA 核查，勿重复提交' })
+    let result
+    try { result = await submitOnce(outgoing) }
+    catch { result = { ok: false, state: 'unknown', message: '提交结果未知，请到 OA 核查，勿重复提交' } }
+    if (result.ok) await recordBooking({ venueType: outgoing.field32340, date: outgoing.field31901, slot: outgoing.field31902,
+      siteId: outgoing.field31883, requestId: result.requestId })
+    await journal.set(key, result)
+    return result
+  } finally { release() }
+}
+return { fetchFormFields, prepareBooking, submitBooking, quotaOf, listBookings, recordBooking, markBookingCancellation, parseInputs, buildPayloadInternal, slotTimesInternal }
+}
+const pureService = createBookingService({ ensureSession: unavailable, oaReadonlyFetch: unavailable, transport: unavailable,
+  listBookings: unavailable, recordBooking: unavailable, markBookingCancellation: unavailable,
+  lock: { acquire: unavailable }, journal: { get: unavailable, set: unavailable } })
+
+// Pure helpers remain importable without identity, disk access, or environment loading.
+export function parseFormInputs(html) { return pureService.parseInputs(html) }
+export function buildPayload(o, now) { return pureService.buildPayloadInternal(o, now) }
+export function slotTimes(slot) { return pureService.slotTimesInternal(slot) }

@@ -45,23 +45,26 @@ export class AuthLostError extends Error {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /* ------------------------------------------------------------------ cookie */
-function storeCookies(jar, res) {
+function storeCookies(jar, res, url) {
   const list = res.headers.getSetCookie?.() ?? []
   for (const line of list) {
     const pair = line.split(';')[0]
     const eq = pair.indexOf('=')
-    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1))
+    if (eq > 0) jar.set(new URL(url).origin + '|' + pair.slice(0, eq).trim(), pair.slice(eq + 1))
   }
 }
 
-const cookieHeader = (jar) => [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
+const cookieHeader = (jar, url) => [...jar].filter(([k]) => k.startsWith(new URL(url).origin + '|')).map(([k, v]) => `${k.split('|')[1]}=${v}`).join('; ')
 
-async function request(url, { jar, method = 'GET', body, headers = {}, timeout = 20000 } = {}) {
+async function oaLoginRequest(url, { jar, method = 'GET', body, headers = {}, timeout = 20000, fetchImpl = fetch, assertActive = () => {} } = {}) {
+  assertActive()
+  const u = new URL(url)
+  if (u.protocol !== 'https:' || u.username || u.password || !['oa.shanghaitech.edu.cn', 'ids.shanghaitech.edu.cn'].includes(u.hostname)) throw new LoginError('Unexpected OA/CAS redirect host')
   const h = { 'user-agent': UA, accept: '*/*', ...headers }
-  const c = cookieHeader(jar)
+  const c = cookieHeader(jar, url)
   if (c) h.cookie = c
-  const res = await fetch(url, { method, headers: h, body, redirect: 'manual', signal: AbortSignal.timeout(timeout) })
-  storeCookies(jar, res)
+  const res = await fetchImpl(url, { method, headers: h, body, redirect: 'manual', signal: AbortSignal.timeout(timeout) })
+  storeCookies(jar, res, url)
   return res
 }
 
@@ -88,9 +91,10 @@ function pickHiddenField(html, name) {
 const isRedirect = (s) => s >= 300 && s < 400
 
 /* ------------------------------------------------------------------ 登录 */
-export async function loginOa(username, password) {
+export async function loginOa(username, password, { fetchImpl = fetch, assertActive = () => {} } = {}) {
   if (!username || !password) throw new LoginError('缺少 OA 账号或密码')
   const jar = new Map()
+  const request = (url, options = {}) => oaLoginRequest(url, { ...options, fetchImpl, assertActive })
 
   let res = await request(LOGIN_ENTRY, { jar })
   if (!isRedirect(res.status)) throw new LoginError(`OA 入口未重定向，状态码 ${res.status}`)
@@ -109,6 +113,7 @@ export async function loginOa(username, password) {
   const lt = pickHiddenField(html, 'lt')
   if (!salt || !execution) throw new LoginError('CAS 页面缺少 pwdEncryptSalt / execution')
 
+  if (new URL(url).origin !== 'https://ids.shanghaitech.edu.cn') throw new LoginError('Credentials require the trusted CAS origin')
   const form = new URLSearchParams({
     username,
     password: encryptPassword(password, salt),
@@ -138,7 +143,7 @@ export async function loginOa(username, password) {
     throw new LoginError('CAS 要求输入验证码（通常是失败次数过多触发），请在浏览器手动登录一次后再试')
   }
 
-  const session = jar.get('shkjdx_session')
+  const session = jar.get(OA_BASE + '|shkjdx_session')
   if (!session) throw new LoginError('登录结束但没拿到 shkjdx_session')
   return session
 }

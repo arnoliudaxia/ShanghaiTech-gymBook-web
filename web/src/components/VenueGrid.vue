@@ -1,5 +1,11 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { auth, assertIdentity, identityGeneration, isStaleIdentity } from '../auth'
+
+const generation = identityGeneration()
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+function currentIdentity() { return !disposed && generation === identityGeneration() }
 import { cleanName, isPast, relativeDay, shortDate, weekday } from '../time'
 import { fetchBookingMeta, fetchBookingQuota, submitBooking } from '../api'
 import { slotState } from '../availability'
@@ -17,6 +23,10 @@ const props = defineProps({
   quotaVersion: { type: Number, default: 0 },
 })
 
+const emit = defineEmits(['booking-confirmed'])
+// 不能只比较最终坐标：用户可能 A → B → A。
+let selectionVersion = 0
+
 // 只保存选择坐标；场地名和数量始终取自最新快照。
 const picked = ref(null) // { date, slot }
 const state = (date, slot) => slotState(props.venue, date, slot, props.now)
@@ -31,6 +41,7 @@ const days = computed(() => props.dates.map(date => ({
 })))
 
 function pick(date, slot) {
+  selectionVersion++
   if (state(date, slot).kind !== 'free') {
     picked.value = null
     target.value = null
@@ -38,21 +49,20 @@ function pick(date, slot) {
   }
   picked.value = isPicked(date, slot) ? null : { date, slot }
   target.value = null
-  feedback.value = ''
 }
 
 // 切换场馆或三日时段范围时，不保留旧坐标和旧场地。
 watch(() => props.venue.id, () => {
+  selectionVersion++
   picked.value = null
   target.value = null
-  feedback.value = ''
-})
+}, { flush: 'sync' })
 watch(() => [props.dates.join(','), props.slots.join(',')], ([dates, slots], previous) => {
   if (!previous || (dates === previous[0] && slots === previous[1])) return
+  selectionVersion++
   picked.value = null
   target.value = null
-  feedback.value = ''
-})
+}, { flush: 'sync' })
 // 刷新后若已选场地不再空闲，禁止沿用过期的预约目标。
 watch(detail, (current) => {
   if (target.value && (current?.kind !== 'free' || !current.courts.includes(target.value))) target.value = null
@@ -61,7 +71,6 @@ watch(detail, (current) => {
 /* ---------------------------------------------------------------- 预约（半自动）
  * 后端单次提交后，以本人 OA 申请单的存在性验证结果；不自动重试。
  */
-const STORAGE_KEY = 'gymbook.booking.form'
 // 原始名带「室内」前缀（室内乒乓球场），先清洗再查表
 const bookingVenue = computed(() => BOOKABLE[cleanName(props.venue.name)] ?? null)
 const meta = ref(null)
@@ -79,21 +88,22 @@ const feedbackTone = computed(() => {
 const quota = ref(null) // 今天各场馆类型的限额状态（本地记录）
 
 async function refreshQuota() {
-  try { quota.value = (await fetchBookingQuota()).quota ?? null } catch {}
+  if (!auth.authenticated || !currentIdentity()) return
+  try {
+    const result = await fetchBookingQuota()
+    if (currentIdentity()) quota.value = result.quota ?? null
+  } catch {}
 }
 watch(() => props.quotaVersion, refreshQuota)
 
 onMounted(async () => {
-  try {
-    const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-    if (cached) Object.assign(form, cached)
-  } catch {}
+  if (!auth.authenticated) return
   await refreshQuota()
+  if (!currentIdentity()) return
   try {
     const m = await fetchBookingMeta()
-    meta.value = m
-    if (!form.owner && m.defaults?.owner) form.owner = m.defaults.owner
-    if (!form.phone && m.defaults?.phone) form.phone = m.defaults.phone
+    if (currentIdentity()) meta.value = m
+    // 联系人默认留空，仅存在当前身份组件内存中，不采用公共或旧账号默认值。
   } catch {}
 })
 
@@ -106,12 +116,13 @@ const quotaUsed = computed(() => {
 })
 
 function chooseCourt(court) {
+  if (!auth.authenticated || !currentIdentity()) return
+  selectionVersion++
   target.value = target.value === court ? null : court
-  feedback.value = ''
 }
 
 async function confirmBooking() {
-  if (!bookingVenue.value || !target.value || !picked.value) return
+  if (!auth.authenticated || !currentIdentity() || busy.value || !bookingVenue.value || !target.value || !picked.value) return
   if (!pickedPolicy.value?.allowed || isPast(picked.value.date, picked.value.slot, props.now)) {
     feedback.value = pickedPolicy.value?.message || '该时段已过，不能预约'
     return
@@ -131,54 +142,57 @@ async function confirmBooking() {
     feedback.value = `❌ ${fieldsError}`
     return
   }
-  busy.value = true
-  feedback.value = '正在提交…'
+  const context = { venueId: props.venue.id, venueName: props.venue.name,
+    bookingVenue: bookingVenue.value, selectionVersion }
   const date = picked.value.date
   const slotLabel = picked.value.slot
   const court = target.value
+  const description = `「${context.venueName}」${date} ${slotLabel} ${court}`
+  busy.value = true
+  feedback.value = `正在提交：${description}…`
   try {
     const res = await submitBooking({
-      venue: bookingVenue.value,
+      venue: context.bookingVenue,
       slotLabel,
       date,
       slot: props.slots.indexOf(slotLabel) + 1,
       siteId,
       siteName: court,
-      venueId: props.venue.id,
+      venueId: context.venueId,
       people: form.people,
       personType: form.personType,
       thirdParty: form.thirdParty,
       owner: form.owner,
       phone: form.phone,
     })
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(form))
+    assertIdentity(generation)
+    if (!currentIdentity()) return
     if (res.state === 'quota-used') {
-      feedback.value = `⚠️ ${res.message}`
-      quota.value = { ...(quota.value ?? {}), [bookingVenue.value]: res.quota }
+      feedback.value = `⚠️ ${description}：${res.message}`
+      quota.value = { ...(quota.value ?? {}), [context.bookingVenue]: res.quota }
     } else if (res.state === 'ok' && res.ok) {
-      // 提交成功后本地把该场地从可约列表移除，等下一轮采集覆盖
-      const list = props.venue.availability?.[date]?.[slotLabel]
-      if (Array.isArray(list)) {
-        const i = list.indexOf(court)
-        if (i >= 0) list.splice(i, 1)
+      // 父组件在当前快照定位，而非提交时的旧对象或当前展示的另一场馆。
+      emit('booking-confirmed', { venueId: context.venueId, date, slotLabel, court, generation })
+      feedback.value = `✅ 已提交：${description}${res.requestId ? `（单号 ${res.requestId}）` : ''}。提交成功不代表审批完成，请到 OA「我的请求」查看审批状态`
+      if (selectionVersion === context.selectionVersion && props.venue.id === context.venueId) {
+        target.value = null
+        picked.value = null
       }
-      feedback.value = `✅ 已提交：${date} ${slotLabel} ${court}${res.requestId ? `（单号 ${res.requestId}）` : ''}。提交成功不代表审批完成，请到 OA「我的请求」查看审批状态`
-      target.value = null
-      picked.value = null
       await refreshQuota()
     } else if (res.state === 'failed' || res.state === 'rejected') {
-      feedback.value = `❌ ${res.message || 'OA 明确拒绝了本次提交'}`
+      feedback.value = `❌ ${description}：${res.message || 'OA 明确拒绝了本次提交'}`
     } else {
       const tree = res.verified === 'gone' ? '场地树已不显示该场地，但不能证明本次提交成功。'
         : res.verified === 'still-free' ? '场地树仍显示可约，但不能据此认定提交失败。' : ''
       const message = res.message || res.error || '提交结果无法确认'
       const reminder = /核实|重复提交/.test(message) ? '' : '请到 OA「我的请求」核实，请勿直接重复提交。'
-      feedback.value = `⚠️ ${message}。${tree}${reminder}`
+      feedback.value = `⚠️ ${description}：${message}。${tree}${reminder}`
     }
   } catch (err) {
-    feedback.value = `⚠️ 提交结果无法确认：${err?.message || err}。请到 OA「我的请求」核实，请勿直接重复提交。`
+    if (!currentIdentity() || isStaleIdentity(err)) return
+    feedback.value = `⚠️ ${description}：提交结果无法确认：${err?.message || err}。请到 OA「我的请求」核实，请勿直接重复提交。`
   } finally {
-    busy.value = false
+    if (currentIdentity()) busy.value = false
   }
 }
 </script>
@@ -229,18 +243,19 @@ async function confirmBooking() {
                   :key="court"
                   type="button"
                   class="court-tag"
-                  :class="{ target: target === court, disabled: !bookingVenue || !pickedPolicy.allowed }"
-                  :disabled="!bookingVenue || !pickedPolicy.allowed"
+                  :class="{ target: target === court, disabled: !auth.authenticated || !bookingVenue || !pickedPolicy.allowed }"
+                  :disabled="!auth.authenticated || !bookingVenue || !pickedPolicy.allowed"
                   :aria-pressed="target === court"
                   :title="!pickedPolicy.allowed ? pickedPolicy.message : bookingVenue ? '点选后可预约' : '该场馆暂不支持在线预约'"
                   @click="chooseCourt(court)"
                 >{{ court }}</button>
               </div>
             </div>
+            <p v-if="!auth.authenticated" class="book-feedback warning">空闲详情可公开查看。预约请先在页首「账号设置」登录个人账号。</p>
             <p v-if="!pickedPolicy.allowed" class="book-feedback warning">{{ pickedPolicy.message }}</p>
 
             <transition name="fade">
-              <div v-if="bookingVenue && target" class="book-box">
+              <div v-if="auth.authenticated && bookingVenue && target" class="book-box">
                 <p v-if="quotaUsed" class="quota-warn">
                   ⚠️ 今天已经约过{{ cleanName(venue.name) }}（{{ quotaUsed.date }} {{ quotaUsed.slotLabel || '' }} {{ quotaUsed.siteName || '' }}）。
                   每个场馆类型每人每天只能成功预约 1 次，再提交会被 OA 拒绝。

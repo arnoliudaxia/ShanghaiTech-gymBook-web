@@ -3,17 +3,23 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT } from './env.js'
+import { normalizeAccount } from './account-store.js'
 import { encryptPassword } from './oa.js'
 
 export const PORTAL_BASE = 'https://egate-new.shanghaitech.edu.cn'
 export const TITLE_PREFIX = '学生和教工场馆借用申请-'
-const SESSION_FILE = path.join(ROOT, 'server/data/portal-session.json')
+export function createMemoryPortalStore(initial = { cookies: [] }) {
+  let state = structuredClone(initial)
+  return { get: () => structuredClone(state), set: value => { state = structuredClone(value) }, clear: () => { state = { cookies: [] } } }
+}
+function fileStore(file) {
+  return { get: () => JSON.parse(fs.readFileSync(file, 'utf8')), set: value => fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 }) }
+}
 export class PortalAuthError extends Error {
   constructor(message = 'Portal authentication required') {
     super(message)
     this.status = 401
-    this.publicMessage = '门户自动认证未成功，已暂停重试以保护账号。请约 5 分钟后刷新；若仍失败，请联系管理员检查服务端账号配置，或在统一认证页面处理验证码/账号锁定。'
+    this.publicMessage = '个人门户自动认证未成功，已暂停重试以保护账号。请约 5 分钟后重新个人登录；若仍失败，请在统一认证页面处理验证码或账号锁定。'
   }
 }
 
@@ -54,8 +60,10 @@ export function createPortalAuth({ authenticate, stateFile, now = Date.now, cool
   function block(observed = generation) {
     if (observed !== generation) return
     blockedUntil = now() + cooldownMs
-    fs.mkdirSync(path.dirname(stateFile), { recursive: true })
-    fs.writeFileSync(stateFile, JSON.stringify({ blockedUntil }), { mode: 0o600 })
+    if (stateFile) {
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true })
+      fs.writeFileSync(stateFile, JSON.stringify({ blockedUntil }), { mode: 0o600 })
+    }
   }
   return {
     get generation() { return generation },
@@ -63,14 +71,14 @@ export function createPortalAuth({ authenticate, stateFile, now = Date.now, cool
     async refresh(observed = generation) {
       if (inflight) return inflight
       if (observed !== generation) return
-      try { blockedUntil = Math.max(blockedUntil, JSON.parse(fs.readFileSync(stateFile, 'utf8')).blockedUntil || 0) }
+      try { if (stateFile) blockedUntil = Math.max(blockedUntil, JSON.parse(fs.readFileSync(stateFile, 'utf8')).blockedUntil || 0) }
       catch (error) { if (error.code !== 'ENOENT') throw new PortalAuthError('Unreadable authentication cooldown guard') }
       if (now() < blockedUntil) throw new PortalAuthError('Portal authentication cooling down')
       // Persist BEFORE contacting CAS: restart/crash cannot bypass the attempt guard.
       block()
       inflight = Promise.resolve().then(authenticate).then(() => {
         generation++
-        fs.writeFileSync(stateFile, JSON.stringify({ blockedUntil: 0 }), { mode: 0o600 })
+        if (stateFile) fs.writeFileSync(stateFile, JSON.stringify({ blockedUntil: 0 }), { mode: 0o600 })
         blockedUntil = 0
       }).catch(() => { block(); throw new PortalAuthError('Automatic portal authentication failed') })
         .finally(() => { inflight = null })
@@ -78,7 +86,7 @@ export function createPortalAuth({ authenticate, stateFile, now = Date.now, cool
     }
   }
 }
-const defaultAuth = createPortalAuth({ authenticate: () => provisionPortal(), stateFile: SESSION_FILE + '.auth-cooldown' })
+
 
 function authEvidence(value) {
   return ['401', '403', '-401', 'UNAUTHORIZED', 'NOT_LOGIN', 'NOT_LOGGED_IN', 'SESSION_EXPIRED', 'LOGIN_REQUIRED'].includes(String(value?.errcode).toUpperCase()) ||
@@ -90,8 +98,9 @@ function listRead(endpoint, body) {
     body.cardId === 'CUS_CARD_MYTASKLIST' && body.method === 'renderData' &&
     body.param?.subject === TITLE_PREFIX && body.param?.processInstanceStatus === 'RUNNING'
 }
-export function createPortalClient({ fetchImpl = fetch, sessionFile = SESSION_FILE, pageSize = 10,
-  auth = sessionFile === SESSION_FILE ? defaultAuth : null } = {}) {
+export function createPortalClient({ fetchImpl = fetch, sessionFile, store = sessionFile ? fileStore(sessionFile) : null, pageSize = 10,
+  auth = null, expectedAccount, assertActive = () => {} } = {}) {
+  if (!store || typeof store.get !== 'function' || typeof store.set !== 'function') throw new PortalAuthError('请通过网页个人登录')
   async function json(endpoint, body, context) {
     if (!listRead(endpoint, body)) throw new Error('Portal retry is restricted to list reads')
     const observed = auth?.generation
@@ -111,7 +120,8 @@ export function createPortalClient({ fetchImpl = fetch, sessionFile = SESSION_FI
   }
   async function requestJson(endpoint, body, generation) {
     let session
-    try { session = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) } catch { throw new PortalAuthError('Portal session missing; provision independent CAS session') }
+    assertActive()
+    try { session = store.get() } catch { throw new PortalAuthError('Portal session missing; provision independent CAS session') }
     const url = PORTAL_BASE + endpoint
     const cookie = cookieHeader(session.cookies || [], url)
     if (!cookie) throw new PortalAuthError('Portal session missing or expired')
@@ -123,17 +133,21 @@ export function createPortalClient({ fetchImpl = fetch, sessionFile = SESSION_FI
       throw new PortalAuthError('Portal session rejected; reauthentication required')
     }
     if (res.headers?.getSetCookie && (!auth || generation === auth.generation)) {
-      updateCookies(session.cookies, res, url)
-      fs.writeFileSync(sessionFile, JSON.stringify(session), { mode: 0o600 })
+      // Merge onto the latest state, not the snapshot from before the await.
+      assertActive()
+      const latest = store.get()
+      updateCookies(latest.cookies, res, url)
+      store.set(latest)
     }
     let value
     try { value = await res.json() } catch { throw new Error('Portal returned invalid JSON') }
     if (authEvidence(value) || authEvidence(value?.data)) throw new PortalAuthError('Portal reports authentication lost')
     if (!res.ok || String(value.errcode) !== '0') throw new Error('Portal list request failed: ' + String(value.errcode))
-    if (endpoint === '/getLoginUser' && !value.data?.userAccount) throw new PortalAuthError('Portal returned anonymous user')
+    if (endpoint === '/getLoginUser' && (!value.data?.userAccount ||
+      (expectedAccount && normalizeAccount(value.data.userAccount) !== normalizeAccount(expectedAccount)))) throw new PortalAuthError('Portal account mismatch or anonymous user')
     return value.data
   }
-  return { async listPendingApplications() {
+  return { async getLoginUser() { return json('/getLoginUser', undefined, { refreshed: false }) }, async listPendingApplications() {
     const context = { refreshed: false }
     const user = await json('/getLoginUser', undefined, context)
     if (!user?.userAccount) throw new PortalAuthError('Portal user is not authenticated')
@@ -180,7 +194,8 @@ function updateCookies(jar, res, url) {
         case 'max-age': maxAge = Number(value); break
       }
     }
-    if (!(u.hostname === c.domain || u.hostname.endsWith('.' + c.domain))) continue
+    if (u.hostname !== c.domain) continue
+    c.hostOnly = true // Never send CAS cookies to the portal (or vice versa).
     // CAS occasionally emits overly broad edu.cn language cookies; never retain these.
     if (!c.domain.endsWith('.shanghaitech.edu.cn') && c.domain !== 'shanghaitech.edu.cn') continue
     if (Number.isFinite(maxAge)) c.expires = Date.now() + maxAge * 1000
@@ -193,18 +208,20 @@ function updateCookies(jar, res, url) {
 /** No client calls here: validate directly, avoiding recursive refresh.
  * Existing CAS TGC first, at most one password POST; CLI also respects cooldown.
  */
-export async function loginPortal({ reauthenticate = false } = {}) {
-  if (!reauthenticate && fs.existsSync(SESSION_FILE)) return
-  return defaultAuth.refresh()
+export async function loginPortal(options) {
+  if (!options?.username || !options?.password) throw new PortalAuthError('请通过网页个人登录')
+  return provisionPortal(options)
 }
-export async function provisionPortal({ fetchImpl = fetch, sessionFile = SESSION_FILE,
-  username = process.env.MYUSERNAME, password = process.env.PASSWORD } = {}) {
-  fs.mkdirSync(path.dirname(sessionFile), { recursive: true })
+export async function provisionPortal({ fetchImpl = fetch, sessionFile, store = sessionFile ? fileStore(sessionFile) : null,
+  username, password, assertActive = () => {} } = {}) {
+  if (!username || !password) throw new PortalAuthError('Explicit personal credentials required')
+  assertActive()
   let cookies = []
-  try { cookies = JSON.parse(fs.readFileSync(sessionFile, 'utf8')).cookies || [] } catch {}
+  if (store) { try { cookies = store.get().cookies || [] } catch (error) { if (error.code !== 'ENOENT') throw error } }
   async function request(url, options = {}) {
+    assertActive()
     const u = new URL(url)
-    if (u.protocol !== 'https:' || !['egate-new.shanghaitech.edu.cn', 'ids.shanghaitech.edu.cn'].includes(u.hostname)) throw new PortalAuthError('Unexpected CAS redirect host')
+    if (u.username || u.password || u.protocol !== 'https:' || !['egate-new.shanghaitech.edu.cn', 'ids.shanghaitech.edu.cn'].includes(u.hostname)) throw new PortalAuthError('Unexpected CAS redirect host')
     const res = await fetchImpl(url, { ...options, redirect: 'manual', signal: AbortSignal.timeout(20000),
       headers: { 'user-agent': 'Mozilla/5.0', ...options.headers, cookie: cookieHeader(cookies, url) } })
     updateCookies(cookies, res, url)
@@ -236,8 +253,12 @@ export async function provisionPortal({ fetchImpl = fetch, sessionFile = SESSION
       await follow(url, res)
     }
     const user = await (await request(PORTAL_BASE + '/getLoginUser')).json()
-    if (!user.data?.userAccount) throw new PortalAuthError('Portal login did not establish authenticated session')
-    fs.writeFileSync(sessionFile, JSON.stringify({ cookies, savedAt: Date.now() }), { mode: 0o600 })
+    if (!user.data?.userAccount || normalizeAccount(user.data.userAccount) !== normalizeAccount(username)) throw new PortalAuthError('Portal authenticated account mismatch')
+    assertActive()
+    const state = { cookies, savedAt: Date.now(), account: normalizeAccount(user.data.userAccount) }
+    if (sessionFile) fs.mkdirSync(path.dirname(sessionFile), { recursive: true, mode: 0o700 })
+    if (store) store.set(state)
+    return state
   } catch (error) {
     if (error instanceof PortalAuthError) throw error
     throw new PortalAuthError('Portal authentication failed')

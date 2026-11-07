@@ -1372,3 +1372,8 @@ a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 账号入口与主题选择共同响应式排列 */
+.header-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.header-tools .theme-bar { margin: 0; }
+@media (max-width: 560px) { .header-tools { align-items: flex-start; } }

@@ -6,13 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // 本地开发代理将浏览器请求转为后端同源请求；生产仍由服务端校验真实 Origin。
+      // 保留浏览器 Origin / Host，后端按实际开发源校验 CSRF；不伪造 Origin。
       '/api': {
         target: 'http://localhost:8787',
-        changeOrigin: true,
-        configure(proxy) {
-          proxy.on('proxyReq', (request) => request.setHeader('origin', 'http://localhost:8787'))
-        },
+        changeOrigin: false,
       },
     },
   },

@@ -5,26 +5,38 @@ import { bookingDatePolicy } from '../../shared/booking-date.mjs'
 import { isPast, nowInShanghai } from '../../web/src/time.js'
 
 // 真实 OA 写操作：普通 npm test 永远跳过，必须显式开启。
-// RUN_LIVE_BOOKING_E2E=1 BOOKING_E2E_OWNER=... BOOKING_E2E_PHONE=... \
-//   node --test server/test/live-booking-cancel.e2e.test.js
+// RUN_LIVE_BOOKING_E2E=1 BOOKING_E2E_SESSION_FILE=/private/personal-session.json \
+//   BOOKING_E2E_OWNER=... BOOKING_E2E_PHONE=... node --test server/test/live-booking-cancel.e2e.test.js
+// SESSION_FILE 必须为显式个人网页登录后的 {cookie, csrfToken} JSON，不得使用采集账号会话。
 // 也可通过 BOOKING_E2E_CONTACT_FILE 指定不入库的 {owner, phone} JSON。
+// 不入库的凭据文件由操作者自行安全保存和删除；测试不会自动登录或借用 .env 账号。
 const enabled = process.env.RUN_LIVE_BOOKING_E2E === '1'
 
 test('live OA: book any available table-tennis court, then retract and delete it', { skip: !enabled, timeout: 180_000 }, async (t) => {
   const base = process.env.BOOKING_E2E_BASE_URL || 'http://localhost:8787'
-  let contact = { owner: process.env.BOOKING_E2E_OWNER || process.env.BOOK_OWNER, phone: process.env.BOOKING_E2E_PHONE || process.env.BOOK_PHONE }
+  assert.ok(process.env.BOOKING_E2E_SESSION_FILE, '真实测试必须显式指定个人浏览器会话，不使用公共采集账号')
+  const session = JSON.parse(fs.readFileSync(process.env.BOOKING_E2E_SESSION_FILE, 'utf8'))
+  assert.ok(session.cookie && session.csrfToken, '个人会话文件须包含 cookie 和 csrfToken')
+  let contact = { owner: process.env.BOOKING_E2E_OWNER, phone: process.env.BOOKING_E2E_PHONE }
   if (process.env.BOOKING_E2E_CONTACT_FILE) contact = JSON.parse(fs.readFileSync(process.env.BOOKING_E2E_CONTACT_FILE, 'utf8'))
   assert.ok(contact.owner?.trim() && contact.phone?.trim(), '真实测试须配置责任人和联系电话')
 
   async function request(path, options = {}) {
     const response = await fetch(`${base}${path}`, {
       ...options,
-      headers: { origin: base, ...(options.body ? { 'content-type': 'application/json' } : {}), ...options.headers },
+      headers: { origin: base, cookie: session.cookie, ...(session.sessionVersion ? { 'x-session-version': session.sessionVersion } : {}), ...(options.body ? { 'content-type': 'application/json', 'x-csrf-token': session.csrfToken } : {}), ...options.headers },
       signal: AbortSignal.timeout(60_000),
     })
     const body = await response.json()
     return { status: response.status, body }
   }
+
+  const identity = await request('/api/auth/session')
+  assert.equal(identity.status, 200)
+  assert.equal(identity.body.authenticated, true, '个人登录无效，请重新从网页登录并提供会话')
+  assert.equal(identity.body.csrfToken, session.csrfToken, '个人会话已更换，禁止继续真实操作')
+  assert.ok(identity.body.sessionVersion, '个人会话缺少身份版本，禁止继续真实操作')
+  session.sessionVersion = identity.body.sessionVersion
 
   const quota = await request('/api/booking/quota')
   assert.equal(quota.status, 200, '无法读取乒乓球限额')

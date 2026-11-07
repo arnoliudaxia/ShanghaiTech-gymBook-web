@@ -1,5 +1,10 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { auth, identityGeneration, isStaleIdentity } from '../auth'
+const generation = identityGeneration()
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+const currentIdentity = () => !disposed && auth.authenticated && generation === identityGeneration()
 import { cancelApplication, fetchApplications } from '../api'
 
 const emit = defineEmits(['cancelled', 'reconciled'])
@@ -27,12 +32,13 @@ function needsLogin(result) {
 }
 
 async function loadApplications() {
-  if (loading.value || cancelling.value || selected.value) return
+  if (!currentIdentity() || loading.value || cancelling.value || selected.value) return
   loading.value = true
   loaded.value = false
   error.value = ''
   try {
     const result = await fetchApplications()
+    if (!currentIdentity()) return
     if (!result.ok || !Array.isArray(result.applications)) {
       // The backend refreshes portal authentication before returning an auth failure.
       error.value = messageOf(result, '申请列表读取失败，请稍后刷新申请列表。')
@@ -42,10 +48,11 @@ async function loadApplications() {
     deletedCount.value = result.deletedCount || 0
     if (deletedCount.value) emit('reconciled')
     loaded.value = true
-  } catch {
+  } catch (err) {
+    if (!currentIdentity() || isStaleIdentity(err)) return
     error.value = '无法读取申请列表（网络异常或服务响应无效），请刷新申请列表；这不代表没有申请。'
   } finally {
-    loading.value = false
+    if (currentIdentity()) loading.value = false
   }
 }
 
@@ -89,12 +96,13 @@ async function dismissConfirmation() {
 }
 
 async function confirmCancellation() {
-  if (!selected.value || cancelling.value) return
+  if (!currentIdentity() || !selected.value || cancelling.value) return
   const application = selected.value
   cancelling.value = true
   feedback.value = null
   try {
     const result = await cancelApplication(application.id)
+    if (!currentIdentity()) return
     const identity = `申请 ${result.requestId || application.requestId || application.id}`
     if (result.ok && result.state === 'cancelled') {
       applications.value = applications.value.filter((item) => item.id !== application.id)
@@ -112,9 +120,11 @@ async function confirmCancellation() {
       application.lastStage = result.stage
       markUnknown(application, messageOf(result, '服务未能确认最终删除结果。'))
     }
-  } catch {
+  } catch (err) {
+    if (!currentIdentity() || isStaleIdentity(err)) return
     markUnknown(application, '网络异常或服务响应无效，无法确认是否已执行删除。')
   } finally {
+    if (!currentIdentity()) return
     cancelling.value = false
     selected.value = null
     await nextTick()
