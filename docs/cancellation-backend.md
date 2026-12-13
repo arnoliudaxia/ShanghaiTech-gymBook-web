@@ -1,12 +1,14 @@
 # OA request existence and cancellation backend
 
+> **Personal-session migration:** Authentication and storage details below include historical wiring. Current production creates a separate personal context after browser login; see [personal sessions](personal-sessions.md). The collector's `.env` identity is never a cancellation fallback. Inject personal transport, account-scoped journal/persistence and locks explicitly; upstream credentials remain in memory. Legacy global session/journal files are not automatically inherited by personal accounts.
+
 Implementation/testing uses sanitized offline fixtures only. No remote booking, retract, or delete was performed. No API routes/frontend are owned by this module.
 
 ## Wiring contract
 
 `server/src/cancellation.js` exports:
 
-- `configureCancellationService(dependencies)` once at server startup.
+- `configureCancellationService(dependencies)` is a legacy compatibility helper; do not configure a global personal identity in production.
 - `cancelApplication(trustedTask)` → `{ ok, state: 'cancelled'|'unknown'|'ineligible', requestId, message, stage, replayBlocked? }`.
 - `createCancellationService(dependencies)` → reusable `.cancelApplication(trustedTask)`; optional second dependencies argument to the named function is also supported for isolated tests.
 
@@ -15,15 +17,20 @@ The route must require explicit confirmation and obtain `trustedTask` through a 
 Required dependencies:
 
 ```js
-configureCancellationService({
+const cancellations = createCancellationService({
   listPendingApplications, // async own portal list, not local booking history
   getOwnApplicantId,       // async authenticated OA userid from trusted session/profile
+  transport,               // this personal context only; no mutation retries
+  journal,                 // durable account-scoped intent/outcome store
+  persist,                 // account-scoped booking cancellation history
+  lock,                    // shared by sessions of the same account
+  assertActive,            // prevent new mutations after logout/expiry
 })
 ```
 
 The normalized own pending rows must have `{ id, requestId, title, status: 'pending' }`, with title prefix `学生和教工场馆借用申请-`. The portal provider must verify initiatorId against its authenticated userAccount; student number is not an OA numeric userid. Do not fabricate applicantId/workflowId on portal rows: the subsequent live OA read verifies those authoritatively. `getOwnApplicantId` may obtain fields.field31876 via the existing readonly `fetchFormFields()` helper. Neither a client title prefix nor client `f_weaver_belongto_userid` authenticates ownership. `taskId` is accepted as an internal row alias. The module rechecks the list even if the route already checked it.
 
-Tests inject `transport`, `journal`, and `persist`. Production transport authenticates via existing `ensureSession()`, uses manual redirects/timeouts, and never retries. Do not wrap injected transport in retry middleware.
+Tests and production inject `transport`, `journal`, and `persist`. Production transport belongs to the authenticated personal context, uses manual redirects/timeouts, and never retries mutations. Do not wrap injected mutation transport in retry middleware; do not use the collector's `ensureSession()`.
 
 ## Submission existence
 

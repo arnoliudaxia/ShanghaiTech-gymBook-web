@@ -1,5 +1,10 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { auth, identityGeneration, isStaleIdentity } from '../auth'
+const generation = identityGeneration()
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+const currentIdentity = () => !disposed && auth.authenticated && generation === identityGeneration()
 import { cancelApplication, fetchApplications } from '../api'
 
 const emit = defineEmits(['cancelled', 'reconciled'])
@@ -27,12 +32,13 @@ function needsLogin(result) {
 }
 
 async function loadApplications() {
-  if (loading.value || cancelling.value || selected.value) return
+  if (!currentIdentity() || loading.value || cancelling.value || selected.value) return
   loading.value = true
   loaded.value = false
   error.value = ''
   try {
     const result = await fetchApplications()
+    if (!currentIdentity()) return
     if (!result.ok || !Array.isArray(result.applications)) {
       // The backend refreshes portal authentication before returning an auth failure.
       error.value = messageOf(result, '申请列表读取失败，请稍后刷新申请列表。')
@@ -42,10 +48,11 @@ async function loadApplications() {
     deletedCount.value = result.deletedCount || 0
     if (deletedCount.value) emit('reconciled')
     loaded.value = true
-  } catch {
+  } catch (err) {
+    if (!currentIdentity() || isStaleIdentity(err)) return
     error.value = '无法读取申请列表（网络异常或服务响应无效），请刷新申请列表；这不代表没有申请。'
   } finally {
-    loading.value = false
+    if (currentIdentity()) loading.value = false
   }
 }
 
@@ -89,12 +96,13 @@ async function dismissConfirmation() {
 }
 
 async function confirmCancellation() {
-  if (!selected.value || cancelling.value) return
+  if (!currentIdentity() || !selected.value || cancelling.value) return
   const application = selected.value
   cancelling.value = true
   feedback.value = null
   try {
     const result = await cancelApplication(application.id)
+    if (!currentIdentity()) return
     const identity = `申请 ${result.requestId || application.requestId || application.id}`
     if (result.ok && result.state === 'cancelled') {
       applications.value = applications.value.filter((item) => item.id !== application.id)
@@ -109,11 +117,14 @@ async function confirmCancellation() {
         text: `${identity}：${result.state === 'ineligible' ? '当前不符合撤销条件' : '撤销未完成'}。${messageOf(result, '请刷新申请列表并在 OA 中核对状态。')}${result.stage ? `（阶段：${result.stage}）` : ''}${needsLogin(result) ? ' 请先完成 OA 登录。' : ''}`,
       }
     } else {
+      application.lastStage = result.stage
       markUnknown(application, messageOf(result, '服务未能确认最终删除结果。'))
     }
-  } catch {
+  } catch (err) {
+    if (!currentIdentity() || isStaleIdentity(err)) return
     markUnknown(application, '网络异常或服务响应无效，无法确认是否已执行删除。')
   } finally {
+    if (!currentIdentity()) return
     cancelling.value = false
     selected.value = null
     await nextTick()
@@ -123,9 +134,12 @@ async function confirmCancellation() {
 
 function markUnknown(application, message) {
   uncertainIds.value.add(application.id)
+  const pendingManualDelete = application.lastStage === 'editable-form'
   feedback.value = {
     kind: 'warning',
-    text: `申请 ${application.requestId || application.id} 撤销结果未知。${message} 请勿重试撤销；点击“刷新申请列表”并打开 OA 核对最终状态。本页已禁用该申请的再次撤销。`,
+    text: pendingManualDelete
+      ? `申请 ${application.requestId || application.id}：已请求收回，未执行删除。请到 OA 手动删除；本站不会重复提交。`
+      : `申请 ${application.requestId || application.id} 撤销结果未知。${message} 请勿重试撤销；点击“刷新申请列表”并打开 OA 核对最终状态。本页已禁用该申请的再次撤销。`,
   }
 }
 </script>
@@ -157,7 +171,7 @@ function markUnknown(application, message) {
               <p>提交时间（北京时间）：<time :datetime="application.createdAt">{{ displayTime(application.createdAt) }}</time></p>
               <p v-if="application.venue || application.date || application.slotLabel || application.siteName">{{ [application.venue, application.date, application.slotLabel, application.siteName].filter(Boolean).join(' · ') }}</p>
               <p v-if="application.verificationMessage" :class="{ 'application-warning': application.canCancel === false }">{{ application.verificationMessage }}</p>
-              <p v-if="uncertainIds.has(application.id)" class="application-warning">结果未知，请勿重试；请刷新列表并在 OA 中核对。</p>
+              <p v-if="uncertainIds.has(application.id)" class="application-warning">{{ application.lastStage === 'editable-form' ? '已请求收回，未执行删除；请到 OA 手动删除，本站不会重试。' : '结果未知，请勿重试；请刷新列表并在 OA 中核对。' }}</p>
             </div>
             <div class="application-actions">
               <a v-if="application.url && oaUrl(application.url)" :href="oaUrl(application.url)" target="_blank" rel="noopener noreferrer">在 OA 查看<span class="sr-only">（新窗口）</span></a>
@@ -182,8 +196,11 @@ function markUnknown(application, message) {
 </template>
 
 <style scoped>
-.applications-panel { margin-bottom: 20px; }
-.panel-head { align-items: center; margin-bottom: 0; }
+.applications-panel { padding: 18px; margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.panel-head h2 { margin: 0; font-size: 16px; }
+.btn { padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.btn:disabled { cursor: not-allowed; opacity: .5; }
 .application-toolbar, .application-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .application-toolbar { justify-content: space-between; margin-top: 14px; }
 .hint, .application-details p { color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -192,14 +209,14 @@ function markUnknown(application, message) {
 .application-details { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 h3 { margin: 0 0 8px; font-size: 14px; }
 p { margin: 6px 0; }
-a { color: #7dd3fc; }
-.danger { color: #fecaca; border-color: rgba(248, 113, 113, .5); background: rgba(248, 113, 113, .1); }
-.danger:hover:not(:disabled) { background: rgba(248, 113, 113, .2); }
+a { color: var(--accent-soft-deep); }
+.tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.danger { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
 .application-confirm, .application-notice { padding: 14px; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; line-height: 1.7; overflow-wrap: anywhere; }
-.application-confirm, .warning { color: #fde68a; border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .06); }
-.application-warning { color: #fde68a !important; }
-.success { color: #a7f3d0; border-color: rgba(52, 211, 153, .35); }
+.application-confirm, .warning { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
+.application-warning { color: var(--error-text) !important; }
+.success { color: var(--available); border-color: var(--available); }
 .application-confirm .application-actions { margin-top: 12px; }
-button:focus-visible, a:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 4px; }
+button:focus-visible, a:focus-visible { outline-color: var(--accent-soft-deep); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

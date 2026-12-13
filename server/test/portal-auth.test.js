@@ -137,7 +137,7 @@ test('restart during authentication retains pre-attempt cooldown guard', async t
 test('CAS saved cookies first; direct validation does not recurse or submit password', async t => {
   const f = fixture(t); f.save()
   const calls = []
-  await provisionPortal({ sessionFile: f.sessionFile, fetchImpl: async (url, opts) => {
+  await provisionPortal({ sessionFile: f.sessionFile, username: 'self', password: 'test-only', fetchImpl: async (url, opts) => {
     calls.push({ url, opts })
     assert.notEqual(opts.method, 'POST')
     if (url.endsWith('/getLoginHref')) return reply('https://ids.shanghaitech.edu.cn/authserver/login')

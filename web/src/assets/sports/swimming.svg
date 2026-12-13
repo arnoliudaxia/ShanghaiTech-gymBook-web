@@ -1,0 +1,11 @@
+<svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid meet" fill="none" focusable="false">
+                  <g transform="translate(0 25)">
+                  <circle cx="271" cy="34" r="73" fill="var(--art-terracotta)"></circle>
+                  <path d="M-20 52c36-24 66 24 102 0s66 24 102 0 66 24 102 0 66 24 102 0M-20 143c36-24 66 24 102 0s66 24 102 0 66 24 102 0 66 24 102 0" stroke="var(--art-paper)" stroke-width="7"></path>
+                  <path d="M26 20v160M294 17v164" stroke="var(--art-paper)" stroke-width="4" stroke-dasharray="8 9"></path>
+                  <path d="M68 89c12-27 43-31 69-13l15 10 15-10c26-18 57-14 69 13l-14 41c-5 15-29 16-39 3l-16-21-15 21c-10 13-34 12-39-3Z" fill="var(--art-ink)"></path>
+                  <path d="M83 91c10-14 29-15 44-5l9 7-13 27c-5 10-22 10-27 0ZM205 91c-10-14-29-15-44-5l-9 7 13 27c5 10 22 10 27 0Z" fill="var(--art-paper)"></path>
+                  <path d="m137 91 14-5 14 5M67 92l-36-17M237 92l38-20" stroke="var(--art-ink)" stroke-width="8" stroke-linecap="round"></path>
+                  <path d="M106 100h12M183 100h12" stroke="var(--art-terracotta)" stroke-width="5" stroke-linecap="round"></path>
+                  </g>
+                </svg>

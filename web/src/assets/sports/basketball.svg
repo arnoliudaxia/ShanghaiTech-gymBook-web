@@ -1,0 +1,29 @@
+<svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid meet" fill="none" focusable="false">
+  <!-- 半场使用统一平行透视；底线位于 y=0，半场线位于 y=140。 -->
+  <g transform="matrix(1 .28 -.65 .42 118 106)" stroke="var(--court-line, #2D7B59)" stroke-linejoin="round">
+    <path d="M0 0H150V140H0Z" fill="var(--art-ground, #F4F1E8)" stroke-width="2.4" vector-effect="non-scaling-stroke"/>
+    <!-- 罚球区、罚球圆与篮下限制区。 -->
+    <path d="M50 0V58H100V0M50 58a25 25 0 0 0 50 0M61 12a14 14 0 0 0 28 0" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+    <path d="M50 58a25 25 0 0 1 50 0" stroke-width="1.2" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+    <!-- 三分线：底角直线与以篮下为中心的圆弧相接。 -->
+    <path d="M8 0V24C8 67 38 100 75 100S142 67 142 24V0M55 140a20 20 0 0 1 40 0" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <path d="M46 22h4m-4 12h4m-4 12h4m50-24h4m-4 12h4m-4 12h4" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
+  </g>
+
+  <!-- 支架位于底线后；篮板、篮圈与场地篮下区域对齐。 -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M202 111V51l-17 8M195 114l14 4" stroke="var(--art-ink, #18332B)" stroke-width="4"/>
+    <path d="m150 34 70 19v45l-70-19Z" fill="var(--art-ground, #F4F1E8)" stroke="var(--art-ink, #18332B)" stroke-width="3"/>
+    <path d="m170 57 29 8v21l-29-8Z" stroke="var(--court-line, #2D7B59)" stroke-width="2"/>
+    <path d="m169 91 7 24q9 6 18 3l9-19M177 94l4 23m7-21-1 23m9-21-5 21m-19-17 25 7m-22 3 19 5" stroke="var(--art-ink, #18332B)" stroke-width="1.2"/>
+    <path d="m184 82-2 8" stroke="#C4522D" stroke-width="3"/>
+    <ellipse cx="186" cy="95" rx="18" ry="6.5" transform="rotate(15 186 95)" stroke="#F16E3F" stroke-width="3.8"/>
+  </g>
+
+  <!-- 前景篮球保留四组球面分片线，不遮住罚球区与三分弧。 -->
+  <g transform="rotate(-18 253 168)" stroke="#713923" stroke-width="2.2">
+    <circle cx="253" cy="168" r="34" fill="#F18A43" stroke="var(--art-ink, #18332B)" stroke-width="2.8"/>
+    <path d="M219 168h68M253 134c-12 18-12 50 0 68M229 144c23 7 39 27 48 48M277 144c-23 7-39 27-48 48"/>
+    <path d="M233 147q7-7 16-8" stroke="#FFD0A0" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+</svg>

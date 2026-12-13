@@ -1,48 +1,28 @@
 /** No routes. Only the server's trusted pending-task provider may authorize a target. */
-import fs from 'node:fs'
-import path from 'node:path'
-import { ROOT } from './env.js'
-import { ensureSession } from './service.js'
-import { markBookingCancellation } from './booking.js'
 import { parseBookingResponse, safeResultUrl } from './booking-response.js'
 import { OA_BASE, confirmDeletedRequest, readOwnRequest, successfulControls, uniqueValue, attributes, visibleText, requestEvidence } from './oa-request.js'
 
-const locks = new Set()
-const journalFile = path.join(ROOT, 'server/data/cancellation-attempts.json')
-const diskJournal = {
-  get(key) {
-    try { return JSON.parse(fs.readFileSync(journalFile, 'utf8'))[key] }
-    catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Cancellation journal unavailable') }
-  },
-  set(key, value) {
-    let data = {}
-    try { data = JSON.parse(fs.readFileSync(journalFile, 'utf8')) } catch (e) { if (e.code !== 'ENOENT') throw e }
-    data[key] = value
-    fs.mkdirSync(path.dirname(journalFile), { recursive: true })
-    const tmp = `${journalFile}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
-    fs.renameSync(tmp, journalFile)
-  },
-}
 
 /** Dependencies are server-owned, never request-body fields.
  * listPendingApplications(): trusted own portal rows [{ id, requestId, title, status:'pending' }]
  * getOwnApplicantId(): authenticated OA userid from trusted session/profile, NOT client input.
- * transport optional for offline tests; manual redirects required, no retry middleware.
+ * transport, journal, persist and account-wide lock are mandatory personal dependencies;
+ * manual redirects required, no mutation retry middleware.
  * Unknown mutation outcomes are durably blocked from replay; reconcile manually/read-only.
  */
-export function createCancellationService({ listPendingApplications, getOwnApplicantId, transport, journal = diskJournal, persist = markBookingCancellation }) {
-  if (typeof listPendingApplications !== 'function' || typeof getOwnApplicantId !== 'function') throw new Error('Trusted authorization providers required')
+export function createCancellationService({ listPendingApplications, getOwnApplicantId, transport, journal, persist, lock, assertActive = () => {} } = {}) {
+  if ([listPendingApplications, getOwnApplicantId, transport, journal?.get, journal?.set, persist, lock?.acquire].some(fn => typeof fn !== 'function')) throw new Error('Explicit personal transport, journal, persistence, account lock and authorization providers required')
   return {
     async cancel({ taskId, requestId }) {
       if (!/^[1-9]\d*$/.test(String(requestId)) || !taskId) return { state: 'rejected', step: 'authorize' }
       const key = String(requestId)
-      if (locks.has(key)) return { state: 'busy', step: 'authorize', requestId: key }
-      locks.add(key)
+      const release = lock.acquire()
+      if (!release) return { state: 'busy', step: 'authorize', requestId: key }
       let step = 'authorize', mutation = false, prior = null
       const outcome = (state) => ({ state, step, requestId: key, quotaReleased: null })
       const save = async (result) => { await journal.set(key, result); await persist(key, result); return result }
       try {
+        assertActive()
         prior = await journal.get(key)
         if (prior?.state === 'cancelled') return { ...prior, replayBlocked: true }
         const own = String(await getOwnApplicantId())
@@ -50,13 +30,7 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
         const matches = tasks.filter(t => String(t.id ?? t.taskId) === String(taskId) && String(t.requestId) === key &&
           t.title?.startsWith('学生和教工场馆借用申请-') && t.status === 'pending')
         if (!/^[1-9]\d*$/.test(own) || matches.length !== 1) return outcome('rejected')
-        const cookie = transport ? null : await ensureSession()
-        const send = transport || (async (url, init = {}) => {
-          const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(30000), headers: {
-            cookie: `shkjdx_session=${cookie}`, ...(init.headers || {}),
-          } })
-          return { status: res.status, url, location: res.headers.get('location') || '', text: await res.text() }
-        })
+        const send = transport
         const get = url => send(url, { method: 'GET' })
         const confirmedDeleted = (responses) => confirmDeletedRequest(responses, get)
         step = 'live-check'
@@ -80,6 +54,7 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
           step = 'delete'
           form.set('src', 'delete')
           await save(outcome('unknown'))
+          assertActive(); mutation = true
           await send(`${OA_BASE}/workflow/request/RequestOperation.jsp`, {
             method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', referer: current.url }, body: form.toString(),
           })
@@ -111,7 +86,8 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
         if (!retract) return outcome('rejected')
         step = 'retract'
         // Persist intent BEFORE the one and only state-changing GET.
-        await save(outcome('unknown')); mutation = true
+        await save(outcome('unknown'))
+        assertActive(); mutation = true
         const rb = await get(retract)
         step = 'editable-form'
         current = rb
@@ -130,6 +106,7 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
         step = 'delete'
         form.set('src', 'delete') // all duplicate non-src controls retained
         await save(outcome('unknown'))
+        assertActive()
         await send(`${OA_BASE}/workflow/request/RequestOperation.jsp`, {
           method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', referer: current.url }, body: form.toString(),
         }) // no retry and no navigation from mutation response
@@ -142,7 +119,7 @@ export function createCancellationService({ listPendingApplications, getOwnAppli
         const result = outcome(mutation ? 'unknown' : 'rejected')
         if (mutation) { try { await save(result) } catch { /* intent already blocks replay */ } }
         return result // Never return raw OA errors, cookies, payload or tokens.
-      } finally { locks.delete(key) }
+      } finally { release() }
     },
     async cancelApplication(trustedTask) {
       return publicOutcome(await this.cancel({ taskId: trustedTask.id, requestId: trustedTask.requestId }))

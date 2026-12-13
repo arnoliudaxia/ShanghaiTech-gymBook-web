@@ -1,0 +1,40 @@
+<svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid meet" fill="none" focusable="false">
+  <!-- 平行投影：长轴 (170,68)，宽轴 (-94.6,37.84)，对应 2.74 : 1.525。 -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- 简洁桌架；先绘制，让桌面自然遮住连接处。 -->
+    <path d="M48 122v47l7 3v-47M133 90v45l7 3V93M190 177v35l7-3v-35M270 148v35l7-3v-35" fill="var(--art-ground, #F4F1E8)" stroke="var(--art-ink, #18332B)" stroke-width="2.2"/>
+    <path d="m55 151 135 54m7-12 73-29" stroke="var(--art-ink, #18332B)" stroke-width="2.2"/>
+
+    <!-- 桌面厚度与外白边。两条长边平行，端线与球网同向。 -->
+    <path d="m25.4 112.84 170 68L290 143v7l-94.6 37.84-170-68Z" fill="var(--art-ground, #F4F1E8)" stroke="var(--art-ink, #18332B)" stroke-width="2.2"/>
+    <path d="M195.4 180.84v7" stroke="var(--art-ink, #18332B)" stroke-width="2.2"/>
+    <path d="M120 75 290 143 195.4 180.84 25.4 112.84Z" fill="var(--art-sage)" stroke="var(--art-ink, #18332B)" stroke-width="4"/>
+    <path d="M120 75 290 143 195.4 180.84 25.4 112.84Z" stroke="var(--art-paper)" stroke-width="2.6"/>
+    <!-- 双打中线沿长度方向，连接两条端线的中点。 -->
+    <path d="m72.7 93.92 170 68" stroke="var(--art-paper)" stroke-width="1.5"/>
+
+    <!-- 网底位于长轴中点，网面横跨整个宽度并略伸出台边。 -->
+    <path d="m105.4 148.84 104.6-41.84V89l-104.6 41.84Z" fill="var(--art-ground, #F4F1E8)" fill-opacity=".85"/>
+    <path d="m105.4 135.34 104.6-41.84m-104.6 46.34L210 98m-104.6 46.34L210 102.5M115 127v18m10-22v18m10-22v18m10-22v18m10-22v18m10-22v18m10-22v18m10-22v18m10-22v18m10-22v18" stroke="var(--art-ink, #18332B)" stroke-width=".75" opacity=".6"/>
+    <path d="m105.4 148.84 104.6-41.84" stroke="var(--art-ink, #18332B)" stroke-width="1.2"/>
+    <path d="m105.4 130.84 104.6-41.84" stroke="var(--art-ink, #18332B)" stroke-width="4"/>
+    <path d="m105.4 130.84 104.6-41.84" stroke="var(--art-paper)" stroke-width="2"/>
+    <path d="M105.4 152v-24M210 110V86" stroke="var(--art-ink, #18332B)" stroke-width="2.8"/>
+    <path d="m101.4 153.6 8-3.2m96.6-38.64 8-3.2" stroke="var(--art-ink, #18332B)" stroke-width="2.8"/>
+  </g>
+
+  <!-- 前景胶皮球拍：木质侧边、橙红拍面和独立握柄，仅遮住桌面一角。 -->
+  <g transform="rotate(-32 63 158)" stroke-linejoin="round">
+    <path d="M57 181h12v37q-6 5-12 0Z" fill="var(--art-wood)" stroke="var(--art-ink, #18332B)" stroke-width="2.8"/>
+    <path d="M61 195v19" stroke="var(--art-wood-line)" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="63" cy="155" rx="28" ry="33" fill="var(--art-wood)" stroke="var(--art-ink, #18332B)" stroke-width="2.8"/>
+    <ellipse cx="63" cy="153" rx="25" ry="30" fill="var(--art-terracotta)" stroke="var(--art-terracotta-deep)" stroke-width="1.5"/>
+    <path d="M46 150c0-9 5-17 12-20" stroke="var(--art-cream)" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M57 185h12" stroke="var(--art-ink, #18332B)" stroke-width="2.5"/>
+  </g>
+
+  <!-- 白球与短弧线强调击球方向，不使用背景装饰圆。 -->
+  <path d="M172 55q25-14 48-4M190 43q16-4 29 2" stroke="var(--art-ink, #18332B)" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="239" cy="60" r="11" fill="var(--art-paper)" stroke="var(--art-ink, #18332B)" stroke-width="2.5"/>
+  <path d="M243 63q-2 4-6 4" stroke="var(--art-mist)" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

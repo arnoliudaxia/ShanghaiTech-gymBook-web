@@ -4,7 +4,17 @@
 
 基于 **Vue 3 + Node.js** 。
 
-账户认证方式抄了egate的实现方式. 相当于写了一个egate lite版本.
+账户认证方式参考了 egate 的实现。
+
+## 公共查询与个人账号
+
+- `.env` 的账号**只负责后台采集场馆空闲**。不登录也能浏览公共空闲快照。
+- 预约、个人限额、申请列表和撤销必须先在页面「账号设置」中登录自己的校园账号；后端强制鉴权，不会回退使用后台账号。
+- 浏览器仅保存 HttpOnly 会话 Cookie，密码和个人 OA/门户 Cookie 只暂存在后端内存，不写入浏览器存储或磁盘。退出、过期或服务重启后重新登录。
+- 同一浏览器标签页共享个人身份，个人操作记录按账号隔离；未知操作日志保留，避免退出重登后盲目重复操作。
+- 对外部署必须使用 **HTTPS** 并配置可信 Origin；HTTP 仅用于回环地址本地开发。
+
+详见 [个人会话与部署说明](docs/personal-sessions.md)。
 
 
 ![预览](docs/preview.png)
@@ -21,7 +31,7 @@
 
 ```bash
 cd gymbook-web
-cp .env.example .env      # 填 MYUSERNAME / PASSWORD（本机已填好）
+cp .env.example .env      # 填后台空闲采集专用的 MYUSERNAME / PASSWORD
 npm run setup             # 安装 server 与 web 依赖
 
 npm run dev               # 开发：API(8787) + Vite(5173)，浏览器打开 5173
@@ -96,12 +106,7 @@ gymbook-web/
 3. 点选场地后展开一行小表单：参加人数 / 人员类别 / 第三方服务 / 现场责任人 / 联系电话
 4. 点「**确认预约 匹克球2号场地**」→ 后端提交一次，在本页显示明确结果或「无法确认」
 
-责任人和电话会记在本机 `localStorage`，填过一次之后自动带出；也可以在 `.env` 里给默认值：
-
-```
-BOOK_OWNER=LIU
-BOOK_PHONE=178xxxxxxxx
-```
+先在页面「账号设置」登录个人账号，再使用预约表单。责任人和电话仅供当前个人界面会话使用，不再跨账号读取全局 `localStorage` 联系人，也不使用 `.env` 的 `BOOK_OWNER` / `BOOK_PHONE` 默认值。账号密码不会写入浏览器存储。
 
 ### 背后做了什么
 
@@ -111,8 +116,7 @@ BOOK_PHONE=178xxxxxxxx
 4. 从响应取得单号，再读取 `ViewRequest.jsp?requestid=...` 及其只读详情页，核对本人、工作流和预约字段，以申请单确实存在作为提交成功标志；明确失败响应即使留下草稿也不判成功。场地树不用于决定成败，审批是否通过仍以 OA 为准。
 
 已确认 `src=submit` 是必要的操作字段，成功和失败均可能通过 HTML 内的 JS 导向不同结果页，不能只看首个 HTTP 状态码。
-完整响应及初始状态、响应头（凭证头脱敏）、最终 URL 仅保存于被忽略的 `server/data/booking-diagnostics/`，
-权限尽力限制为目录 `0700` / 文件 `0600`（Windows 依赖 ACL）。正文可能含敏感信息，不可上传；需自行清理。
+个人模式默认不保存原始 OA 响应、表单或凭据诊断。历史 `server/data/booking-diagnostics/` 可能仍含个人信息和隐藏 token，不可上传，应由管理员按需安全清理。个人操作安全记录与认证凭据分开保存。
 详见 [接口与审计记录](docs/booking-api.md)。
 
 不做自动重试（提交无幂等性，重复 POST 会生成多张申请单）；每次都必须人点一次。
@@ -135,15 +139,11 @@ BOOK_PHONE=178xxxxxxxx
 
 选择「撤销申请」并二次确认后，后端重新核对门户任务、本人身份、OA 工作流和可用操作，再单次执行 **强制收回 → 读取新表单 → 删除**。只有再次打开该单并确认「对不起，该流程已经被删除！请返回或者进入不同的页面」才显示撤销成功。不确定结果持久化锁定，禁止自动重放；可通过只读查询核实删除状态。撤销成功只证明流程单已删除，不保证场地或 OA 当日限额立即释放。
 
-门户使用独立会话，保存在被忽略的 `server/data/portal-session.json`，与 OA 会话分离。正常复用成功会话；缺失、过期或明确被拒绝时，后端自动认证：先复用保存的 CAS，再最多提交一次密码。并发请求共享认证结果，旧请求延迟返回不会重复触发登录。只有 `getLoginUser`、任务页 `getPageView` 和本人待审核列表的 `renderData` POST 可在刷新后重试一次；预约、收回、删除绝不自动重放。网络/普通业务错误、空页面配置不会触发登录。
+个人门户与 OA 使用独立、隔离的内存会话，不再借用后台账号或全局 `portal-session.json`。正常复用成功会话；缺失、过期或明确被拒绝时，在个人会话仍有效的前提下有界恢复认证。并发请求共享认证结果，旧请求延迟返回不会重复触发登录。只有 `getLoginUser`、任务页 `getPageView` 和本人待审核列表的 `renderData` POST 可在刷新后重试一次；预约、收回、删除绝不自动重放。网络/普通业务错误、空页面配置不会触发登录。
 
-认证失败（或刷新后仍未登录）冷却 5 分钟；`portal-session.json.auth-cooldown` 在认证前写入，重启也不能绕过保护。旧 `.bootstrap-attempted` 不再永久阻止认证。保护按单服务进程设计，不支持多实例同时写同一会话目录。自动认证失败时才提示检查配置、验证码/账号锁定；不要反复刷新或重启以尝试密码。
+认证失败或刷新后仍未登录会受到冷却保护；网页登录还按账号和客户端限制频率。个人认证状态仅保存在内存，服务重启需要重新登录。当前按单服务进程设计，不支持多实例同时写同一操作目录。遇到验证码或账号锁定时，应到学校统一认证页面处理，不要反复刷新或重启以尝试密码。
 
-可选的管理员排障命令（同样遵守冷却，无需日常手工运行）：
-
-```bash
-node server/src/portal-login.js --reauth
-```
+旧的后台门户排障命令不再使用 `.env` 账号登录门户，请通过页面的个人账号入口操作。
 
 接口细节见 [撤销服务说明](docs/cancellation-backend.md)。不要上传 `server/data/` 内的会话、表单或诊断文件。本轮开发仅进行了只读远程核对及离线回归，没有执行真实预约或撤销。
 
@@ -154,17 +154,11 @@ node server/src/portal-login.js --reauth
 - 本地快照和既有本地限额记录不是 OA 实时校验，不能用来推断 OA 的具体错误
 - 「工作流初始错误」需结合实际响应调查，不能一概归因于草稿；unknown 时先到 OA「我的请求」核实，勿直接重试
 
-### 也支持命令行
+### 命令行边界
 
-```bash
-# 只准备并报告字段数量，不打印字段/token、不提交（默认 dry-run）
-node server/src/book.js --venue 匹克球场 --date 2026-11-08 --slot 2 --site 63_84 --owner LIU --phone 178xxxxxxxx
+`npm run refresh` / `refresh:all` 仍可使用后台账号采集空闲。旧的 `book.js` 和 `portal-login.js` 不再允许借用 `.env` 身份预约或访问个人门户；请使用网页的个人登录入口。
 
-# 真正提交
-node server/src/book.js ... --confirm
-```
-
-`--site` 是场地树节点 id，可从 `/api/availability` 返回的 `venue.courtIds` 里查。
+预约参数中的 `siteId` 是场地树节点 id，可从 `/api/availability` 返回的 `venue.courtIds` 中查到。
 
 > 历史记录曾以树消失判断成功、以清理草稿后恢复推断原因；这些证据不足以证明本次申请成功或解释所有失败。
 > 本次仅做离线测试/构建，没有执行远程提交或预约。`npm test` 运行离线回归测试。
@@ -176,13 +170,19 @@ node server/src/book.js ... --confirm
 | GET | `/api/health` | 存活 + 采集状态 |
 | GET | `/api/availability` | 只读快照（含 `schedule` 下次触发时间）。无数据时返回 202。**不触发采集** |
 | GET | `/api/schedule` | 当前 cron 规则与下次触发时间 |
-| GET | `/api/booking/meta` | 预约可选项（场馆类型/人员类别/第三方服务）与默认联系人 |
-| POST | `/api/booking/prepare` | **取表单 + 拼 payload，不提交**（半自动用这个） |
+| GET | `/api/booking/meta` | **需个人登录**；预约可选项，联系人默认留空 |
+| GET | `/api/booking/quota` | **需个人登录**；当前个人账号的本地额度提示及记录 |
+| GET | `/api/auth/session` | 浏览器登录状态和 CSRF token；不返回上游凭据 |
+| POST | `/api/auth/login` | `{ username, password }`，建立隔离的个人会话 |
+| POST | `/api/auth/logout` | 撤销当前浏览器个人会话 |
+| POST | `/api/booking/prepare` | **需个人登录**；准备并返回脱敏业务预览，不提交、不返回 OA token |
 | POST | `/api/booking/submit` | 单次提交并读取本人 OA 申请详情验证 |
 | GET | `/api/applications` | 本人待审核场馆申请，附带 OA 实时核对；不刷新场地快照 |
 | POST | `/api/applications/:id/cancel` | `{ "confirm": true }`，经服务器重新授权后强制收回、删除并验证；无自动重试 |
 
-返回结构（节选）：
+`/api/booking/*` 与 `/api/applications*` 均需有效个人会话和 `X-Session-Version`；所有 POST 还要求可信 Origin、JSON 和当前 `X-CSRF-Token`。版本不匹配返回 `409 IDENTITY_CHANGED`，不会执行上游操作。前端已自动处理这些请求头，但不会自动重试业务操作。
+
+空闲快照返回结构（节选）：
 
 ```json
 {
@@ -208,13 +208,15 @@ node server/src/book.js ... --confirm
 
 - `availability[date][slot]`：`["场地名"...]` = 树接口空闲场地（不代表日期已开放预约）；`[]` = 该时段约满；`null` = 请求失败
 
-## 认证与失效处理
+## 后台空闲采集的认证与失效处理
+
+本节的磁盘会话复用仅适用于后台采集账号；个人登录会话不落盘，详见上方「公共查询与个人账号」。
 
 - **登录一次，长期复用**：CAS 会话落在 `server/data/session.json`，后续每轮刷新直接拿它查数据，
   **不会每 10 分钟重新登录一次**（避免 CAS 风控 / 失败次数累积触发验证码）。
   实测第二轮起刷新从 42s 降到 5s，`logins` 计数也不再增长。
 - 服务重启后会话仍然有效：启动时 `[auth] 已载入上次会话（已复用 N 轮）`。
-- 会话统计可查：`GET /api/health` → `session.hasCookie / logins / uses / ageSeconds`（不含 cookie 本身）。
+- 后台认证统计不再通过公共 `/api/health` 暴露；公共健康接口仅返回最小状态。
 - 多进程共享同一会话文件（常驻服务 + `npm run refresh`）时，重新认证前会**先试磁盘上别的进程换过的新会话**，
   避免互相踢下线、反复登录。
 - **采集中途掉线**（被踢下线 / 会话作废 / OA 侧要求重新认证）会被显式识别：

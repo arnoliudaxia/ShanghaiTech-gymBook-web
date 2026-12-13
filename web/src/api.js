@@ -1,49 +1,58 @@
-export const fetchSnapshot = () =>
-  fetch('/api/availability').then((res) => res.json())
+import { auth, assertIdentity, csrf, expireSession, identityChanged, identityGeneration, refreshSession, StaleIdentityError } from './auth.js'
 
-/** 申请管理只读取申请列表，不触发空闲采集。保留 HTTP 状态以区分登录失效。 */
-async function applicationRequest(url, options) {
-  const res = await fetch(url, options)
-  let body
-  try {
-    body = await res.json()
-  } catch (error) {
-    // 登录网关可能用 HTML 返回 401/403，不能误显示为“没有申请”。
-    if ([401, 403].includes(res.status)) {
-      return { ok: false, httpStatus: res.status, message: 'OA 登录已失效。' }
-    }
-    throw error
-  }
-  return { ...body, ok: res.ok && body?.ok === true, httpStatus: res.status }
+export async function fetchSnapshot(signal) {
+  const response = await fetch('/api/availability', { signal, credentials: 'same-origin' })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.json()
 }
 
-export const fetchApplications = () => applicationRequest('/api/applications')
-
-/** 仅在用户明确确认后调用一次；网络异常不能安全重试。 */
-export const cancelApplication = (id) => applicationRequest(`/api/applications/${encodeURIComponent(id)}/cancel`, {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ confirm: true }),
-})
-
-export const fetchBookingQuota = () =>
-  fetch('/api/booking/quota').then((res) => res.json())
-
-export const fetchBookingMeta = () =>
-  fetch('/api/booking/meta').then((res) => res.json())
-
-/** 真正提交一次；后端返回 ok / failed / unknown，场地树仅作补充观察。 */
-export const submitBooking = (body) =>
-  fetch('/api/booking/submit', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  }).then((res) => res.json())
-
-/** 只准备 payload（后端取表单拿防重 token），不提交 */
-export const prepareBooking = (body) =>
-  fetch('/api/booking/prepare', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  }).then((res) => res.json())
+/** 所有个人请求检查 cookie 对应身份；不重试任何业务请求（尤其 mutation）。 */
+async function personalRequest(url, body) {
+  const generation = identityGeneration()
+  try {
+    await refreshSession()
+    assertIdentity(generation)
+    if (!auth.authenticated) throw new Error('请先在账号设置中登录个人账号')
+    // 预检和业务请求之间 cookie 仍可能被其他标签页切换，必须绑定服务端版本。
+    const sessionVersion = auth.sessionVersion
+    const rejectIdentity = () => {
+      identityChanged(generation)
+      throw new StaleIdentityError()
+    }
+    const response = await fetch(url, {
+      credentials: 'same-origin', cache: 'no-store',
+      headers: {
+        'X-Session-Version': sessionVersion,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() }),
+      },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+    })
+    assertIdentity(generation)
+    const responseVersion = response.headers?.get('X-Session-Version')
+    // 缺头同样 fail closed；401 留待区分本站失效与上游错误。
+    if (response.status !== 401 && responseVersion !== sessionVersion) rejectIdentity()
+    let result
+    try { result = await response.json() } catch (error) {
+      assertIdentity(generation)
+      if (responseVersion !== sessionVersion) rejectIdentity()
+      throw error
+    }
+    assertIdentity(generation)
+    // 仅本站明确失效才清理身份；上游 OA 401 不代表本站退出。
+    if (response.status === 401 && result.code === 'AUTH_REQUIRED') {
+      expireSession(generation)
+      throw new Error('本站登录已失效，请重新登录；操作不会自动重试')
+    }
+    if (responseVersion !== sessionVersion || result.code === 'IDENTITY_CHANGED') rejectIdentity()
+    return { ...result, ok: response.ok && result?.ok === true, httpStatus: response.status }
+  } catch (error) {
+    assertIdentity(generation)
+    throw error
+  }
+}
+export const fetchApplications = () => personalRequest('/api/applications')
+export const cancelApplication = id => personalRequest(`/api/applications/${encodeURIComponent(id)}/cancel`, { confirm: true })
+export const fetchBookingQuota = () => personalRequest('/api/booking/quota')
+export const fetchBookingMeta = () => personalRequest('/api/booking/meta')
+export const submitBooking = body => personalRequest('/api/booking/submit', body)
+export const prepareBooking = body => personalRequest('/api/booking/prepare', body)
