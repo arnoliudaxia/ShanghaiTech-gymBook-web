@@ -24,7 +24,7 @@ export function createApp({ collector, createPersonalContext, production = false
   app.locals.browserSessions = sessions
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
   app.use(express.json({ limit: '16kb', strict: true }))
-  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, production: secure, limiter: loginLimiter })
+  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, limiter: loginLimiter })
   const schedule = () => scheduleDto(collector.scheduleOf?.() || [])
   app.get('/api/health', (_req, res) => res.json({ ok: true, status: availabilityDto(collector.snapshot()).status }))
   app.get('/api/availability', (_req, res) => {

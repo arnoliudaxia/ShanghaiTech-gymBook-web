@@ -37,7 +37,7 @@
 
 - **仅回环地址本地开发可以使用 HTTP**。开放到局域网或互联网必须使用 HTTPS，否则账号密码会以明文在网络上传输。
 - 生产设置 `NODE_ENV=production` 与 `ALLOWED_ORIGINS=https://你的站点`；多个来源以逗号分隔，必须填写完整 Origin，不含路径。生产会话 Cookie 带 `Secure`。
-- HTTPS 由反向代理终止时，通过 `TRUST_PROXY` 配置明确的代理 IP/CIDR（例如同机代理 `127.0.0.1/32,::1/128`），否则后端无法安全确认 HTTPS。不要使用无条件代理信任。
+- 后端不会检查 `req.secure` 或 `X-Forwarded-Proto`。部署时由 Railway 或反向代理强制公网 HTTPS，不要另开公网 HTTP/TCP 入口直连应用。`TRUST_PROXY` 影响客户端 IP 识别和限流，不控制 HTTPS；仅信任实际代理路径，不要使用无条件代理信任。
 - 本地默认信任 `http://localhost:5173` / `http://127.0.0.1:5173`、8787 及配置的服务端口。若修改前端开发端口，也需显式加入 `ALLOWED_ORIGINS`。
 - 生产反向代理必须正确保留 Cookie、Origin 和 CSRF 请求头，不要缓存认证或个人接口，不要记录登录请求体。
 - 配置明确的可信完整 Origin（协议、主机、端口），不要使用任意通配来源或把不可信 Origin 改写为本站。

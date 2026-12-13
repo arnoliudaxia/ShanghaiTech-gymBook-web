@@ -1,19 +1,21 @@
-// Apply before grouping and to footer notes so hidden venues cannot fall through to "other".
+// Shared exclusions for the visible venue pool, navigation and footer notes.
 // Keep the legacy snapshot spelling as well as the actual athletics venue name.
 const hiddenVenueNames = new Set(['整体田径场地', '整体田径场场地', '室外足球场'])
 export function isVisibleVenueName(name) {
   return !/篮球/.test(name) && !hiddenVenueNames.has(name)
 }
-// Group by names, never by a fixed list of venue IDs. New OA categories remain reachable.
+// Navigation is an explicit sport allowlist, matched by name rather than venue ID.
+// Unknown categories stay in the snapshot but never fall into an unrelated sport.
 export const sports = [
   { id: 'badminton', name: '羽毛球', match: /羽毛球/ },
   { id: 'table-tennis', name: '乒乓球', match: /乒乓/ },
-  { id: 'tennis', name: '网球与匹克球', match: /网球|匹克球/ },
+  { id: 'tennis', name: '网球', match: /网球/ },
   { id: 'volleyball', name: '排球', match: /排球/ },
   { id: 'swimming', name: '游泳', match: /游泳|泳池/ },
-  { id: 'other', name: '综合运动', match: /.*/ },
+  { id: 'pickleball', name: '匹克球', match: /匹克球/ },
 ]
-// Keep other skipped OA categories selectable without inventing availability.
+// Preserve visible skipped venues without inventing availability; only allowlisted
+// sports become selectable through groupVenues.
 export function allVenues(data) {
   const venues = [...(data?.venues ?? [])]
   for (const name of data?.skipped ?? []) {

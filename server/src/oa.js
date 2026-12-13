@@ -32,6 +32,13 @@ export const SLOTS = Array.from({ length: 11 }, (_, i) => {
 })
 
 export class LoginError extends Error {}
+export class CaptchaRequiredError extends LoginError {
+  constructor(message = 'CAS 要求输入验证码，请先在统一认证页面手动登录一次后再重试') {
+    super(message)
+    this.name = 'CaptchaRequiredError'
+    this.code = 'CAPTCHA_REQUIRED'
+  }
+}
 /** 采集途中 shkjdx_session 失效（被踢下线 / 过期 / 需要重新认证） */
 export class AuthLostError extends Error {
   constructor(message, options) {
@@ -90,6 +97,16 @@ function pickHiddenField(html, name) {
 
 const isRedirect = (s) => s >= 300 && s < 400
 
+// CAS pages may include captcha scripts even when no challenge is shown.
+export function hasCasCaptcha(html) {
+  const markup = html.replace(/<!--[^]*?-->|<(script|style)\b[^>]*>[^]*?<\/\1\s*>/gi, '')
+  const text = markup.replace(/<[^>]*>/g, '').replace(/\s+/g, '')
+  return /(?:请输入|必须输入|需要输入)验证码|验证码(?:错误|不能为空|不正确)/.test(text) ||
+    (markup.match(/<input\b[^>]*>/gi) || []).some(tag =>
+      /\s(?:name|id)\s*=\s*["'](?:captcha|captchaResponse)["']/i.test(tag) &&
+      !/\stype\s*=\s*["']?hidden\b/i.test(tag) && /\srequired(?:\s|=|\/?>)/i.test(tag))
+}
+
 /* ------------------------------------------------------------------ 登录 */
 export async function loginOa(username, password, { fetchImpl = fetch, assertActive = () => {} } = {}) {
   if (!username || !password) throw new LoginError('缺少 OA 账号或密码')
@@ -108,6 +125,7 @@ export async function loginOa(username, password, { fetchImpl = fetch, assertAct
   }
 
   const html = await res.text()
+  if (new URL(url).hostname === 'ids.shanghaitech.edu.cn' && hasCasCaptcha(html)) throw new CaptchaRequiredError()
   const salt = pickHiddenField(html, 'pwdEncryptSalt')
   const execution = pickHiddenField(html, 'execution')
   const lt = pickHiddenField(html, 'lt')
@@ -138,12 +156,9 @@ export async function loginOa(username, password, { fetchImpl = fetch, assertAct
   }
 
   const text = await post.text()
-  if (/authError|用户名或密码|incorrectPassword/.test(text)) throw new LoginError('用户名或密码错误')
-  if (text.includes('pwdEncryptSalt') && /captcha|验证码/i.test(text)) {
-    throw new LoginError('CAS 要求输入验证码（通常是失败次数过多触发），请在浏览器手动登录一次后再试')
-  }
-
   const session = jar.get(OA_BASE + '|shkjdx_session')
+  if (new URL(postUrl).hostname === 'ids.shanghaitech.edu.cn' && hasCasCaptcha(text)) throw new CaptchaRequiredError()
+  if (/authError|用户名或密码|incorrectPassword/.test(text)) throw new LoginError('用户名或密码错误')
   if (!session) throw new LoginError('登录结束但没拿到 shkjdx_session')
   return session
 }

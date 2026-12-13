@@ -10,8 +10,8 @@ import { createApp } from './app.js'
 const PORT = Number(process.env.GYMBOOK_PORT || process.env.PORT || 8787)
 const INCLUDE_ALL = process.env.INCLUDE_ALL === '1'
 const production = process.env.NODE_ENV === 'production'
-// Explicit proxy IP/CIDR list only; do not trust arbitrary forwarded headers or hop counts.
-const trustProxy = process.env.TRUST_PROXY ? process.env.TRUST_PROXY.split(',').map(s => s.trim()).filter(Boolean) : false
+// Proxy trust also controls client IP for rate limiting, independent of TLS enforcement.
+const trustProxy = process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY ? process.env.TRUST_PROXY.split(',').map(s => s.trim()).filter(Boolean) : false
 const scheduler = startScheduler({ handler: () => refresh({ includeAll: INCLUDE_ALL, trigger: 'cron' }) })
 const dist = path.join(ROOT, 'web/dist')
 const app = createApp({

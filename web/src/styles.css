@@ -1373,15 +1373,15 @@ a:focus-visible {
   }
 }
 
-/* 账号入口与主题选择共同响应式排列 */
-.header-tools { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-top: 16px; }
-.header-appearance { min-width: 0; }
-.header-account { flex: 0 1 340px; min-width: 0; max-width: 100%; }
+/* 账号入口位于配色下方，左对齐并保留右侧留白 */
+.header-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; margin-top: 16px; }
+.header-appearance { min-width: 0; max-width: 100%; }
+.header-account { width: 340px; min-width: 0; max-width: 100%; }
 .header-tools .theme-bar { margin: 0; padding-top: 0; justify-content: flex-start; flex-wrap: wrap; }
 .header-tools .theme-options { flex-wrap: wrap; }
 @media (max-width: 760px) {
   .header-tools { gap: 16px; }
-  .header-account { flex-basis: 100%; }
+  .header-account { width: 100%; }
 }
 @media (max-width: 560px) {
   .topline { flex-wrap: wrap; }

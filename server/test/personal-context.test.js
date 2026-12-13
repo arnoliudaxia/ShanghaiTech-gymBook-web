@@ -8,7 +8,7 @@ import { createAccountStore } from '../src/account-store.js'
 import { createBookingService, prepareBooking, submitBooking, buildPayload } from '../src/booking.js'
 import { createCancellationService } from '../src/cancellation.js'
 import { createMemoryPortalStore, createPortalClient, provisionPortal, createPortalAuth } from '../src/portal.js'
-import { loginOa } from '../src/oa.js'
+import { CaptchaRequiredError, loginOa } from '../src/oa.js'
 import { shanghaiNow } from '../../shared/booking-date.mjs'
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { resolve, promise } }
@@ -215,6 +215,28 @@ test('portal provisioning defaults to returned in-memory state and enforces auth
     calls++; return Response.json({ data: 'https://evil.invalid/' })
   } }), /redirect host/)
   assert.equal(calls, 1)
+})
+
+test('OA and portal surface CAS captcha without repeating the credential POST', async () => {
+  const cas = 'https://ids.shanghaitech.edu.cn/authserver/login'
+  const loginForm = '<input id="pwdEncryptSalt" value="1234567890123456"/><input name="execution" value="x"/><script>const captchaHint="请输入验证码"</script>'
+  const challenge = '<input name="captchaResponse" required />'
+  for (const initiallyRequired of [true, false]) {
+    for (const portal of [false, true]) {
+      let posts = 0
+      const fetchImpl = async (url, init) => {
+        if (url.endsWith('/getLoginHref')) return Response.json({ data: cas })
+        if (url.startsWith('https://oa.shanghaitech.edu.cn/')) return response('', 302, { location: cas })
+        assert.equal(url, cas)
+        if (init.method === 'POST') { posts++; return response('<p>请输入验证码</p>', 200) }
+        return response(loginForm + (initiallyRequired ? challenge : ''), 200)
+      }
+      const login = portal ? () => createPortalAuth({ authenticate: () => provisionPortal({ username: 'self', password: 'fake', fetchImpl }) }).refresh()
+        : () => loginOa('self', 'fake', { fetchImpl })
+      await assert.rejects(login(), CaptchaRequiredError)
+      assert.equal(posts, initiallyRequired ? 0 : 1)
+    }
+  }
 })
 
 test('OA login refuses untrusted redirect and keeps CAS/OA cookies on their own origin', async () => {

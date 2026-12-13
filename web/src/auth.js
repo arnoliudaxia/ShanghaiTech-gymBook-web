@@ -105,10 +105,20 @@ async function changeSession(path, payload) {
     })
     const body = await response.json()
     if (ticket !== revision) throw new StaleIdentityError()
-    if (!response.ok || !body.ok) throw new Error(body.message || body.error || '账号操作失败，请检查后重试')
+    if (!response.ok || !body.ok) {
+      // 只展示本站 API 明确提供的公开说明，不暴露网络异常或代理响应详情。
+      const publicMessage = body?.ok === false && typeof body.message === 'string' ? body.message.trim() : ''
+      const error = new Error(publicMessage || '账号操作失败，请检查后重试')
+      error.code = body?.code || ''
+      error.publicMessage = publicMessage
+      throw error
+    }
     apply(body)
   } catch (error) {
-    if (ticket === revision) { clearIdentity(); state.error = isStaleIdentity(error) ? error.message : '账号操作失败，请检查账号、网络或服务状态后重试。' }
+    if (ticket === revision) {
+      clearIdentity()
+      state.error = (isStaleIdentity(error) ? error.message : error.publicMessage) || '账号操作失败，请检查账号、网络或服务状态后重试。'
+    }
     throw error
   } finally {
     if (ticket === revision) {

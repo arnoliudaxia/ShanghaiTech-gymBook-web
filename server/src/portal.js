@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeAccount } from './account-store.js'
-import { encryptPassword } from './oa.js'
+import { CaptchaRequiredError, encryptPassword, hasCasCaptcha } from './oa.js'
 
 export const PORTAL_BASE = 'https://egate-new.shanghaitech.edu.cn'
 export const TITLE_PREFIX = '学生和教工场馆借用申请-'
@@ -80,7 +80,11 @@ export function createPortalAuth({ authenticate, stateFile, now = Date.now, cool
         generation++
         if (stateFile) fs.writeFileSync(stateFile, JSON.stringify({ blockedUntil: 0 }), { mode: 0o600 })
         blockedUntil = 0
-      }).catch(() => { block(); throw new PortalAuthError('Automatic portal authentication failed') })
+      }).catch(error => {
+        block()
+        if (error instanceof CaptchaRequiredError) throw error
+        throw new PortalAuthError('Automatic portal authentication failed')
+      })
         .finally(() => { inflight = null })
       return inflight
     }
@@ -240,6 +244,7 @@ export async function provisionPortal({ fetchImpl = fetch, sessionFile, store = 
     let { url, res } = await follow(href.data)
     const html = await res.text()
     if (new URL(url).hostname === 'ids.shanghaitech.edu.cn') {
+      if (hasCasCaptcha(html)) throw new CaptchaRequiredError()
       const field = name => {
         const tag = html.match(new RegExp('<input[^>]*(?:id|name)=["\\\']' + name + '["\\\'][^>]*>'))?.[0]
         return tag?.match(/value=["']([^"']*)/)?.[1] || ''
@@ -249,8 +254,10 @@ export async function provisionPortal({ fetchImpl = fetch, sessionFile, store = 
       res = await request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ username, password: encryptPassword(password, salt),
           execution, lt: field('lt'), dllt: 'generalLogin', _eventId: 'submit', rmShown: '1' }).toString() })
-      if (res.status < 300 || res.status >= 400) throw new PortalAuthError('CAS login failed; no retry performed')
-      await follow(url, res)
+      const redirected = res.status >= 300 && res.status < 400
+      const result = redirected ? await follow(url, res) : { url, res }
+      if (new URL(result.url).hostname === 'ids.shanghaitech.edu.cn' && hasCasCaptcha(await result.res.text())) throw new CaptchaRequiredError()
+      if (!redirected) throw new PortalAuthError('CAS login failed; no retry performed')
     }
     const user = await (await request(PORTAL_BASE + '/getLoginUser')).json()
     if (!user.data?.userAccount || normalizeAccount(user.data.userAccount) !== normalizeAccount(username)) throw new PortalAuthError('Portal authenticated account mismatch')
@@ -260,7 +267,7 @@ export async function provisionPortal({ fetchImpl = fetch, sessionFile, store = 
     if (store) store.set(state)
     return state
   } catch (error) {
-    if (error instanceof PortalAuthError) throw error
+    if (error instanceof PortalAuthError || error instanceof CaptchaRequiredError) throw error
     throw new PortalAuthError('Portal authentication failed')
   }
 }

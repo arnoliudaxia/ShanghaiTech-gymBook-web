@@ -4,11 +4,11 @@ import tableTennis from '../assets/sports/table-tennis.svg?raw'
 import tennis from '../assets/sports/tennis.svg?raw'
 import volleyball from '../assets/sports/volleyball.svg?raw'
 import swimming from '../assets/sports/swimming.svg?raw'
-import other from '../assets/sports/other.svg?raw'
+import pickleball from '../assets/sports/pickleball.svg?raw'
 const props = defineProps({ groups: Array, selected: String })
 const emit = defineEmits(['select'])
 // Trusted local artwork only; never insert API content as HTML.
-const art = { badminton, 'table-tennis': tableTennis, tennis, volleyball, swimming, other }
+const art = { badminton, 'table-tennis': tableTennis, tennis, volleyball, swimming, pickleball }
 function navigate(event, index) {
   const count = props.groups.length
   const next = { ArrowRight: (index + 1) % count, ArrowDown: (index + 1) % count,

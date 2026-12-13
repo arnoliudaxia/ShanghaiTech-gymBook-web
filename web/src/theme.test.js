@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { sports } from './sports.js'
 import {
   DEFAULT_THEME, STORAGE_KEY, applyTheme, readTheme, resolveTheme, safeStorage, saveTheme, themeIds, themes,
 } from './theme.js'
@@ -90,9 +91,18 @@ test('every theme overrides exactly the same CSS tokens as the default palette',
 })
 
 test('illustrations keep their shapes and take every colour from theme tokens', () => {
-  const files = ['badminton', 'table-tennis', 'tennis', 'volleyball', 'swimming', 'other']
+  const files = sports.map(sport => sport.id)
+  const explorer = source('./components/SportExplorer.vue')
+  assert.ok(!explorer.includes('other'), 'no generic artwork fallback remains')
   for (const name of files) {
     const svg = source(`./assets/sports/${name}.svg`)
+    assert.ok(explorer.includes(`../assets/sports/${name}.svg?raw`), `${name} has navigation artwork`)
+    assert.match(svg, /viewBox="0 0 320 240"/, `${name} keeps the 4:3 canvas`)
+    assert.ok(!/<(?:script|image|foreignObject)\b|\b(?:href|src)=|https?:\/\//i.test(svg), `${name} is self-contained`)
+    const css = source('./styles.css')
+    for (const [, token] of svg.matchAll(/var\((--[a-z-]+)/g)) {
+      assert.ok(css.includes(`${token}:`), `${name} uses a defined theme token: ${token}`)
+    }
     assert.ok(svg.includes('var(--art-') || svg.includes('var(--court-line'), `${name} must use theme tokens`)
     const withoutFallbacks = svg.replace(/var\(--[a-z-]+,\s*#[0-9a-fA-F]{3,6}\)/g, 'var()')
     assert.deepEqual(withoutFallbacks.match(/\b#[0-9a-fA-F]{3,6}\b/g), null, `${name} still has a hardcoded colour`)

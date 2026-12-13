@@ -93,6 +93,15 @@ test('logout during pending login cannot resurrect session; same username single
   assert.equal((await f.request('/api/auth/session', { cookie: s.cookie })).body.authenticated, false)
 })
 
+test('captcha login failure gives an actionable manual-login response', async t => {
+  const f = await fixture(t, { factory: async () => { throw Object.assign(new Error('captcha details'), { code: 'CAPTCHA_REQUIRED' }) } })
+  const r = await f.login(await f.session(), 'captcha')
+  assert.equal(r.status, 409)
+  assert.equal(r.body.code, 'CAPTCHA_REQUIRED')
+  assert.match(r.body.message, /验证码.*手动登录/)
+  assert.doesNotMatch(JSON.stringify(r.body), /captcha details/)
+})
+
 test('login cooldown cannot be bypassed with a new browser session; failures sanitized', async t => {
   const f = await fixture(t, { limiter: { maxAttempts: 2 } })
   const r = await f.login(await f.session(), 'fail'); assert.equal(r.status, 502); assert.doesNotMatch(JSON.stringify(r.body), /secret|credentials|URL/)
@@ -141,14 +150,22 @@ test('prepare does not expose OA tokens/payload; submit records a late success w
   complete(); assert.equal((await pending).body.code, 'AUTH_REQUIRED'); assert.equal(records, 1); assert.equal(submits, 1)
 })
 
-test('HTTPS config secures cookies and forwarded protocol is only trusted explicitly', async t => {
-  const config = { allowedOrigins: ['https://gym.example'], production: true }
-  const f = await fixture(t, { appConfig: config })
-  assert.equal((await f.request('/api/auth/session', { headers: { Origin: 'https://gym.example', 'X-Forwarded-Proto': 'https' } })).status, 403)
-  assert.equal((await f.request('/api/booking/meta', { headers: { Origin: 'https://gym.example' } })).status, 403)
-  const g = await fixture(t, { appConfig: { ...config, production: false, trustProxy: ['loopback'] } })
-  const s = await g.request('/api/auth/session', { headers: { Origin: 'https://gym.example', 'X-Forwarded-Proto': 'https' } })
-  assert.equal(s.status, 200); assert.match(s.headers.get('set-cookie'), /; Secure/)
+test('production auth accepts internal HTTP without forwarding headers and retains Secure cookies and auth guards', async t => {
+  const f = await fixture(t, { appConfig: { production: true, allowedOrigins: ['https://gym.example'] } })
+  const session = await f.request('/api/auth/session', { sendOrigin: false })
+  assert.equal(session.status, 200)
+  assert.match(session.headers.get('set-cookie'), /; Secure/)
+  assert.equal((await f.request('/api/booking/meta', { sendOrigin: false, cookie: session.cookie })).body.code, 'AUTH_REQUIRED')
+  const login = { method: 'POST', cookie: session.cookie, body: { username: 'A', password: 'secret' } }
+  const trusted = { Origin: 'https://gym.example' }
+  assert.equal((await f.request('/api/auth/login', { ...login, headers: trusted })).body.code, 'CSRF_REJECTED')
+  const csrf = session.body.csrfToken
+  assert.equal((await f.request('/api/auth/login', { ...login, csrf, headers: { Origin: 'https://other.example' } })).body.code, 'CSRF_REJECTED')
+  assert.equal(f.calls(), 0)
+  const result = await f.request('/api/auth/login', { ...login, csrf, headers: trusted })
+  assert.equal(result.status, 200)
+  assert.match(result.headers.get('set-cookie'), /; Secure/)
+  assert.equal((await f.request('/api/booking/meta', { headers: trusted, cookie: result.cookie })).status, 200)
 })
 
 test('session capacity preserves authenticated users and pending logins', async t => {

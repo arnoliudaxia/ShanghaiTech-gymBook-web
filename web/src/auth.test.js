@@ -107,6 +107,34 @@ test('failed login/logout clear personal UI and never retry mutation', async t =
   assert.ok(f.auth.error)
 })
 
+test('captcha challenge rides on the thrown error only, not in reactive auth state', async t => {
+  const f = await fixture(t)
+  await f.refreshSession()
+  const message = '统一认证要求验证码。请先在统一认证页面手动登录并完成验证码，然后返回这里重试。'
+  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'CAPTCHA_REQUIRED', message }, 409))
+  await assert.rejects(f.login('A', 'secret-password'), error => error.code === 'CAPTCHA_REQUIRED' && error.message === message)
+  assert.equal(f.auth.error, message)
+  assert.equal(f.auth.authenticated, false)
+  assert.equal(f.auth.user, null)
+  assert.equal(f.auth.busy, false)
+  // 验证码状态不进入全局响应式状态，也不携带任何跳转地址。
+  assert.ok(!('errorCode' in f.auth) && !('manualLoginUrl' in f.auth))
+  assert.equal(JSON.stringify(f.auth).includes('ids.shanghaitech'), false)
+  // 验证码要求绝不自动重试登录。
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
+  assert.equal(f.csrf(), '')
+})
+
+test('login failure exposes the server error message and no captcha code', async t => {
+  const f = await fixture(t)
+  await f.refreshSession()
+  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'LOGIN_FAILED', message: '登录失败，请检查账号密码或稍后重试' }, 502))
+  await assert.rejects(f.login('A', 'wrong'), error => error.code === 'LOGIN_FAILED')
+  assert.equal(f.auth.error, '登录失败，请检查账号密码或稍后重试')
+  assert.doesNotMatch(f.auth.error, /验证码/)
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
+})
+
 for (const kind of ['resolve', 'reject']) test(`account switch rejects late business ${kind}, including same account new version`, async t => {
   const f = await fixture(t)
   f.cookie(session('A', 'a1'))
