@@ -1,37 +1,6 @@
-<svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid meet" fill="none" focusable="false">
-                <defs>
-                  <clipPath id="badminton-racket-clip"><ellipse cx="80" cy="67" rx="31" ry="42"></ellipse></clipPath>
-                </defs>
-
-                <!-- 双打场地：外边界、双打后发球线、前后发球线与中线。 -->
-                <g stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M42 142 124 102 280 153 196 199Z" fill="var(--art-ground)"></path>
-                  <path d="M42 142 124 102 280 153 196 199Z" stroke="var(--court-line)" stroke-width="2.4"></path>
-                  <path d="m50.8 145.2 82.1-40.3M96.2 162.1l82.7-42.1M141.8 178.9l83.3-43.9M187.2 195.8l83.9-45.7" stroke="var(--court-line)" stroke-width="1.8"></path>
-                  <path d="m91.9 125.1 45.7 16M183.5 157l45.7 15.9" stroke="var(--court-line)" stroke-width="1.8"></path>
-
-                  <!-- 中央球网横跨场地宽度，网顶橙色胶带与细微网纹。 -->
-                  <path d="m119 170.5 83-43v-18l-83 43Z" fill="var(--art-paper)" opacity=".18"></path>
-                  <path d="m119 166.5 83-43M119 162.5l83-43M119 158.5l83-43M119 154.5l83-43M136 161.7v-18M153 153v-18M170 144.3v-18M187 135.5v-18" stroke="var(--court-line)" stroke-width=".75" opacity=".65"></path>
-                  <path d="m119 152.5 83-43" stroke="var(--art-terracotta)" stroke-width="3.5"></path>
-                  <path d="M119 174v-25M202 131v-25" stroke="var(--art-ink)" stroke-width="2.8"></path>
-                </g>
-
-                <!-- 前景球拍：橙色握把，清晰拍框与拍线。 -->
-                <g transform="rotate(-23 82 110)" stroke-linecap="round">
-                  <path d="M80 118v50" stroke="var(--art-ink)" stroke-width="8"></path>
-                  <path d="M80 143v25" stroke="var(--art-terracotta)" stroke-width="11"></path>
-                  <ellipse cx="80" cy="67" rx="37" ry="49" fill="var(--art-paper)" stroke="var(--art-ink)" stroke-width="5.5"></ellipse>
-                  <g clip-path="url(#badminton-racket-clip)" stroke="var(--art-sage)" stroke-width="1.25" opacity=".78">
-                    <path d="M48 41h64M44 54h72M43 67h74M44 80h72M48 93h64M57 20v94M69 18v98M81 18v98M93 20v94M105 25v84"></path>
-                  </g>
-                </g>
-
-                <!-- 白色羽裙与橙色球头。 -->
-                <g transform="rotate(18 258 84)" stroke-linejoin="round">
-                  <path d="m246 102 12 13 15-12-11-14Z" fill="var(--art-terracotta)" stroke="var(--art-ink)" stroke-width="2.5"></path>
-                  <path d="m247 94-15-49 20 9 6 39M258 89l-6-39 19-10 2 46M263 91l10-47 17 3-17 44" fill="var(--art-paper)" stroke="var(--art-ink)" stroke-width="2.5"></path>
-                  <path d="m243 72 37 3M247 83l29 2" stroke="var(--art-sage)" stroke-width="1.2" opacity=".65"></path>
-                </g>
-                <path d="M272 119h23M278 126h14" stroke="var(--art-terracotta)" stroke-width="2.6" stroke-linecap="round"></path>
-              </svg>
+<svg viewBox="0 0 32 32" fill="currentColor" focusable="false">
+  <g transform="rotate(45 16 16)">
+    <path d="M10.5 23h11v1a5.5 5.5 0 0 1-11 0zM10.5 21v-2h11v2z"/>
+    <path d="M10.5 17.5 3 5a2.7 2.7 0 0 1 5-2l5 14.5zM14.5 17.5 10 3a2.6 2.6 0 0 1 5-.5v15zM17 17.5v-15a2.6 2.6 0 0 1 5 .5l-4.5 14.5zM19 17.5 24 3a2.7 2.7 0 0 1 5 2l-7.5 12.5z"/>
+  </g>
+</svg>

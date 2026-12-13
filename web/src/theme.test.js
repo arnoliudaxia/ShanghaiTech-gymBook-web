@@ -90,25 +90,15 @@ test('every theme overrides exactly the same CSS tokens as the default palette',
   }
 })
 
-test('illustrations keep their shapes and take every colour from theme tokens', () => {
-  const files = sports.map(sport => sport.id)
+test('sports use local monochrome icons that inherit the button color', () => {
   const explorer = source('./components/SportExplorer.vue')
-  assert.ok(!explorer.includes('other'), 'no generic artwork fallback remains')
-  for (const name of files) {
-    const svg = source(`./assets/sports/${name}.svg`)
-    assert.ok(explorer.includes(`../assets/sports/${name}.svg?raw`), `${name} has navigation artwork`)
-    assert.match(svg, /viewBox="0 0 320 240"/, `${name} keeps the 4:3 canvas`)
-    assert.ok(!/<(?:script|image|foreignObject)\b|\b(?:href|src)=|https?:\/\//i.test(svg), `${name} is self-contained`)
-    const css = source('./styles.css')
-    for (const [, token] of svg.matchAll(/var\((--[a-z-]+)/g)) {
-      assert.ok(css.includes(`${token}:`), `${name} uses a defined theme token: ${token}`)
-    }
-    assert.ok(svg.includes('var(--art-') || svg.includes('var(--court-line'), `${name} must use theme tokens`)
-    const withoutFallbacks = svg.replace(/var\(--[a-z-]+,\s*#[0-9a-fA-F]{3,6}\)/g, 'var()')
-    assert.deepEqual(withoutFallbacks.match(/\b#[0-9a-fA-F]{3,6}\b/g), null, `${name} still has a hardcoded colour`)
+  for (const { id } of sports) {
+    const svg = source(`./assets/sports/${id}.svg`)
+    assert.ok(explorer.includes(`../assets/sports/${id}.svg?raw`))
+    assert.match(svg, /viewBox="0 0 32 32" fill="currentColor"/)
+    assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|\b(?:href|src)=|https?:\/\//i)
+    assert.doesNotMatch(svg, /(?:stroke|fill)="(?!none"|currentColor")/)
   }
-  // 只换插画内部配色，不用整图滤镜
-  assert.ok(!/filter:\s*(hue-rotate|invert|sepia)/.test(source('./styles.css')))
 })
 
 test('the picker stays compact, keyboard reachable and announces the active palette', () => {

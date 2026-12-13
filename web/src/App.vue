@@ -6,6 +6,7 @@ import AccountPanel from './components/AccountPanel.vue'
 import { nowInShanghai } from './time'
 import { allVenues, groupVenues, isVisibleVenueName } from './sports'
 import SportExplorer from './components/SportExplorer.vue'
+import SportHero from './components/SportHero.vue'
 import ThemePicker from './components/ThemePicker.vue'
 import VenueSelector from './components/VenueSelector.vue'
 import VenueGrid from './components/VenueGrid.vue'
@@ -75,11 +76,12 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
 <template>
   <a class="skip-link" href="#main-content">跳至主要内容</a>
   <div class="page-shell">
-    <header class="site-header"><div class="topline">
-      <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect x="5" y="5" width="34" height="34" rx="3"/><path d="M22 5v34M5 22h34"/><circle cx="22" cy="22" r="7"/></svg></div><h1 class="brand-name">上科大场馆空闲</h1></div>
-      <div class="sync-status"><span class="sync-dot" aria-hidden="true"></span><span>数据更新于 <strong>{{ updatedAt }}</strong></span><span class="sync-separator">·</span><span>每 30 秒同步</span></div>
-    </div>
-    <div class="header-tools"><div class="header-appearance"><ThemePicker /></div><div class="header-account"><AccountPanel /></div></div></header>
+    <header class="site-header" id="top">
+      <h1 class="brand-name"><i class="stripes" aria-hidden="true"></i>上科大场馆空闲</h1>
+      <nav><a href="#main-content">场地预约</a><a href="#applications">我的预约</a></nav>
+      <span class="sync-status" :title="'数据更新于 ' + updatedAt + ' · 每 30 秒同步'">↻ {{ networkError ? '同步失败' : '更新 ' + updatedAt.slice(-8) }}</span>
+      <AccountPanel />
+    </header>
     <main id="main-content" tabindex="-1">
       <p v-if="auth.error" class="notice notice-error" role="alert">{{ auth.error }}</p>
       <div v-if="networkError || snap.status === 'error'" class="notice notice-error" role="alert">
@@ -91,8 +93,17 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
       </div>
 
       <template v-if="data && groups.length">
-        <SportExplorer :groups="groups" :selected="group.id" @select="selectedSport = $event" />
-        <VenueSelector :group="group" :selected="current.id" :total="venues.length" @select="selected = $event" />
+        <section class="hero" aria-labelledby="sport-title">
+          <div class="hero-controls">
+            <h2 id="sport-title"><i class="stripes" aria-hidden="true"></i>选择运动项目</h2>
+            <SportExplorer :groups="groups" :selected="group.id" @select="selectedSport = $event" />
+          </div>
+          <SportHero :sport="group.id" />
+        </section>
+        <div class="sport-tools">
+          <h2>场地时刻表</h2>
+          <VenueSelector :group="group" :selected="current.id" @select="selected = $event" />
+        </div>
         <VenueGrid :key="auth.generation" :venue="current" :dates="data.dates" :slots="data.slots" :now="now" :quota-version="quotaVersion" @booking-confirmed="bookingConfirmed" />
       </template>
       <div v-else-if="!initialLoading" class="empty" role="status"><h2>{{ data ? '暂无场馆数据' : '等待场馆快照' }}</h2><p>{{ countdown }}。页面不手动触发 OA 空闲采集。</p></div>
@@ -101,8 +112,10 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
         <p v-if="missing">本次有 {{ missing }} 个时段未获取，已标记为暂无数据。</p>
       </div>
     </main>
-    <ApplicationsPanel v-if="auth.authenticated" :key="auth.generation" @cancelled="quotaVersion++" @reconciled="quotaVersion++" />
-    <p v-else class="notice">登录个人账号后可查看和撤销自己的待审核申请。</p>
-    <footer class="site-footer"><span>上海科技大学 · 校园运动服务</span><span :title="schedule.map(r => r.expression).join(' / ')">{{ countdown }}</span></footer>
+    <div id="applications">
+      <ApplicationsPanel v-if="auth.authenticated" :key="auth.generation" @cancelled="quotaVersion++" @reconciled="quotaVersion++" />
+      <p v-else class="notice">登录个人账号后可查看和撤销自己的待审核申请。 <a href="#top">返回顶部登录 ↑</a></p>
+    </div>
+    <footer class="site-footer"><span>上海科技大学 · 校园运动服务</span><ThemePicker /><span :title="schedule.map(r => r.expression).join(' / ')">{{ countdown }}</span></footer>
   </div>
 </template>

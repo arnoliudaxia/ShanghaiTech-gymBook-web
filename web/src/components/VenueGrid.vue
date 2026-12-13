@@ -40,6 +40,11 @@ const days = computed(() => props.dates.map(date => ({
   cells: props.slots.map(slot => ({ slot, ...state(date, slot) })),
 })))
 
+const ticket = ref(null)
+function courtLabel(name) {
+  const number = name.match(/场地(\d+)号$/)?.[1]
+  return number ? number.padStart(2, '0') + ' 号场' : name
+}
 function pick(date, slot) {
   selectionVersion++
   if (state(date, slot).kind !== 'free') {
@@ -49,6 +54,10 @@ function pick(date, slot) {
   }
   picked.value = isPicked(date, slot) ? null : { date, slot }
   target.value = null
+  if (picked.value && ticket.value && window.matchMedia('(max-width: 800px)').matches) {
+    ticket.value.focus()
+    ticket.value.scrollIntoView({ block: 'start' })
+  }
 }
 
 // 切换场馆或三日时段范围时，不保留旧坐标和旧场地。
@@ -199,39 +208,49 @@ async function confirmBooking() {
 
 <template>
   <section class="schedule-panel" aria-labelledby="schedule-title">
-    <header class="schedule-heading"><div class="section-heading-main">
-      <span class="section-index" aria-hidden="true">02</span>
-      <div><p class="section-kicker">{{ venue.name }} · {{ venue.isParent ? '逐场地查询' : '整体场地查询' }}</p>
-        <h2 id="schedule-title">三日空闲 · 时段详情</h2></div>
-    </div></header>
-    <p v-if="venue.uncollected" class="notice">该整体场馆未包含在本次采集范围中。下方「未获取」不代表约满，请前往 OA 查询。</p>
-    <div class="schedule-toolbar">
-      <div class="legend" aria-label="时段状态图例">
-        <span v-for="(label, key) in { available: '可约', full: '约满', past: '已过', error: '未获取', selected: '选中' }"
-          :key="key" class="legend-item" :class="`legend-${key}`"><i aria-hidden="true"></i>{{ label }}</span>
-      </div><p>选择一格，查看实际空闲场地 ↘</p>
+    <div class="timetable">
+      <p v-if="venue.uncollected" class="notice">该整体场馆未采集，请前往 OA 查询。</p>
+      <div class="schedule-toolbar">
+        <h2 id="schedule-title">{{ dates[0]?.slice(0,4) }}年 {{ dates[0]?.slice(5,7) }}月</h2>
+        <div class="legend"><span>可预约</span><span>已选</span><span>约满</span></div>
+      </div>
+      <table class="schedule-grid">
+        <thead><tr><th scope="col">时间</th>
+          <th v-for="day in days" :key="day.date" scope="col" :title="day.policy.message">
+            {{ relativeDay(day.date, now) || weekday(day.date) }} {{ day.date.slice(5).replace('-', '.') }}
+            <small v-if="!day.policy.allowed">{{ day.policy.reason === 'not-open' ? '尚未开放' : '不可预约' }}</small>
+          </th>
+        </tr></thead>
+        <tbody><tr v-for="(slot, index) in slots" :key="slot">
+          <th scope="row">{{ slot.split('-')[0] }}<small>– {{ slot.split('-')[1] }}</small></th>
+          <td v-for="day in days" :key="day.date">
+            <button type="button" class="slot" :class="['is-' + day.cells[index].kind, { locked: !day.policy.allowed }]"
+              :disabled="day.cells[index].kind !== 'free'" :aria-pressed="day.cells[index].kind === 'free' && isPicked(day.date, slot)"
+              :aria-label="[venue.name, day.date, slot, day.cells[index].label, day.policy.allowed ? '' : '不可预约'].join(' ')"
+              @click="pick(day.date, slot)">
+              <template v-if="day.cells[index].kind === 'free' && isPicked(day.date, slot)">✓ {{ target ? courtLabel(target) : '已选' }}</template>
+              <template v-else-if="day.cells[index].kind === 'free'">{{ day.cells[index].courts.length }} 场{{ day.policy.allowed && bookingVenue ? '可约' : '空闲' }}</template>
+              <template v-else>{{ day.cells[index].label }}</template>
+            </button>
+          </td>
+        </tr></tbody>
+      </table>
     </div>
-    <div class="schedule-grid" :aria-label="`${venue.name}三日时段`">
-      <article v-for="day in days" :key="day.date" class="day-column">
-        <header class="day-header"><div><span>{{ relativeDay(day.date, now) || weekday(day.date) }}</span><strong>{{ shortDate(day.date) }}</strong></div>
-          <span class="day-code" :title="day.policy.message">{{ day.policy.allowed ? `可约 ${day.cells.filter(c => c.kind === 'free').length} 段` : day.policy.reason === 'not-open' ? '尚未开放' : '不可预约' }}</span></header>
-        <div class="slots">
-          <button v-for="cell in day.cells" :key="cell.slot" type="button" class="slot"
-            :class="[`is-${cell.kind}`, { 'is-selected': cell.kind === 'free' && isPicked(day.date, cell.slot) }]"
-            :disabled="cell.kind !== 'free'" :aria-pressed="cell.kind === 'free' && isPicked(day.date, cell.slot)"
-            :aria-label="`${venue.name} ${day.date} ${cell.slot}，${cell.label}${day.policy.allowed ? '' : '，不可预约'}`"
-            @click="pick(day.date, cell.slot)">
-            <span class="slot-time">{{ cell.slot.split('-')[0] }}<small>–{{ cell.slot.split('-')[1] }}</small></span>
-            <span class="slot-status">{{ cell.label }}</span>
-          </button>
+    <aside ref="ticket" class="selection-bar" aria-live="polite" tabindex="-1">
+      <h2>预约详情<i class="stripes" aria-hidden="true"></i></h2>
+      <div class="ticket-title">
+        <div><strong>{{ target ? courtLabel(target) : cleanName(venue.name) }}</strong>
+          <div>{{ target ? venue.name : '场地预约 · ' + (picked ? '已选时段' : '待选时段') }}</div>
         </div>
-      </article>
-    </div>
-    <div class="selection-bar" aria-live="polite" aria-atomic="true">
+        <svg viewBox="0 0 160 90" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path fill="var(--action)" stroke="none" d="M88 45h57v34H88z"/>
+          <path d="M2 2H158V88H2zM15 2v86M145 2v86M2 11h156M2 79h156M80 2v86M2 45h68m20 0h68M70 11v68M90 11v68"/>
+        </svg>
+      </div>
       <template v-if="picked">
         <div class="selection-summary">
-          <span class="selection-kicker">当前查看 · {{ venue.name }}</span>
-          <strong class="selection-when">{{ picked.date }} · {{ picked.slot }}</strong>
+          <span>日期　{{ shortDate(picked.date) }} {{ weekday(picked.date) }}</span>
+          <strong>时间　{{ picked.slot }}</strong>
         </div>
         <div class="booking-area">
           <template v-if="detail?.kind === 'free'">
@@ -248,10 +267,11 @@ async function confirmBooking() {
                   :aria-pressed="target === court"
                   :title="!pickedPolicy.allowed ? pickedPolicy.message : bookingVenue ? '点选后可预约' : '该场馆暂不支持在线预约'"
                   @click="chooseCourt(court)"
-                >{{ court }}</button>
+                >{{ courtLabel(court) }}</button>
               </div>
             </div>
-            <p v-if="!auth.authenticated" class="book-feedback warning">空闲详情可公开查看。预约请先在页首「账号设置」登录个人账号。</p>
+            <p v-if="!auth.authenticated" class="book-feedback warning">空闲详情可公开查看。预约请先在页首 <a href="#top">登录个人账号 ↑</a></p>
+            <p v-if="!bookingVenue">该场馆暂不支持在线预约。</p>
             <p v-if="!pickedPolicy.allowed" class="book-feedback warning">{{ pickedPolicy.message }}</p>
 
             <transition name="fade">
@@ -295,6 +315,6 @@ async function confirmBooking() {
       </div>
       <p v-if="feedback" class="book-feedback" :class="feedbackTone" role="status">{{ feedback }}</p>
       <p v-if="!(bookingVenue && target)" class="selection-note">以 OA 明确结果为准，不自动重复提交</p>
-    </div>
+    </aside>
   </section>
 </template>
