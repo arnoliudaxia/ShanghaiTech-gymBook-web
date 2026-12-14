@@ -47,7 +47,8 @@ function courtLabel(name) {
 }
 function pick(date, slot) {
   selectionVersion++
-  if (state(date, slot).kind !== 'free') {
+  // 未开放日期整列不可选：业务层也拦一次，不只依赖按钮 disabled。
+  if (!datePolicy(date).allowed || state(date, slot).kind !== 'free') {
     picked.value = null
     target.value = null
     return
@@ -212,7 +213,7 @@ async function confirmBooking() {
       <p v-if="venue.uncollected" class="notice">该整体场馆未采集，请前往 OA 查询。</p>
       <div class="schedule-toolbar">
         <h2 id="schedule-title">{{ dates[0]?.slice(0,4) }}年 {{ dates[0]?.slice(5,7) }}月</h2>
-        <div class="legend"><span>可预约</span><span>已选</span><span>约满</span></div>
+        <div class="legend"><span>可预约</span><span>已选</span></div>
       </div>
       <table class="schedule-grid">
         <thead><tr><th scope="col">时间</th>
@@ -225,11 +226,12 @@ async function confirmBooking() {
           <th scope="row">{{ slot.split('-')[0] }}<small>– {{ slot.split('-')[1] }}</small></th>
           <td v-for="day in days" :key="day.date">
             <button type="button" class="slot" :class="['is-' + day.cells[index].kind, { locked: !day.policy.allowed }]"
-              :disabled="day.cells[index].kind !== 'free'" :aria-pressed="day.cells[index].kind === 'free' && isPicked(day.date, slot)"
-              :aria-label="[venue.name, day.date, slot, day.cells[index].label, day.policy.allowed ? '' : '不可预约'].join(' ')"
+              :disabled="!day.policy.allowed || day.cells[index].kind !== 'free'" :aria-pressed="day.policy.allowed && day.cells[index].kind === 'free' && isPicked(day.date, slot)"
+              :aria-label="[venue.name, day.date, slot, day.policy.allowed ? day.cells[index].label : (day.policy.reason === 'not-open' ? '未开放' : '不可预约')].join(' ')"
               @click="pick(day.date, slot)">
-              <template v-if="day.cells[index].kind === 'free' && isPicked(day.date, slot)">✓ {{ target ? courtLabel(target) : '已选' }}</template>
-              <template v-else-if="day.cells[index].kind === 'free'">{{ day.cells[index].courts.length }} 场{{ day.policy.allowed && bookingVenue ? '可约' : '空闲' }}</template>
+              <template v-if="!day.policy.allowed">{{ day.policy.reason === 'not-open' ? '未开放' : '不可预约' }}</template>
+              <template v-else-if="day.cells[index].kind === 'free' && isPicked(day.date, slot)">✓ {{ target ? courtLabel(target) : '已选' }}</template>
+              <template v-else-if="day.cells[index].kind === 'free'">{{ day.cells[index].courts.length }} 场{{ bookingVenue ? '可约' : '空闲' }}</template>
               <template v-else>{{ day.cells[index].label }}</template>
             </button>
           </td>
