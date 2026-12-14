@@ -13,7 +13,7 @@ const THIRD_PARTY = { 有: '0', 无: '1' }
 const slotLabel = slot => { const h = 10 + Number(slot); return `${String(h).padStart(2, '0')}:00-${String(h + 1).padStart(2, '0')}:00` }
 
 /** Pure HTTP factory: no env, collector startup, disk credentials or global booking singleton. */
-export function createApp({ collector, createPersonalContext, production = false, port = 8787, allowedOrigins, trustProxy = false, sessionOptions = {}, loginLimiter, audit, devAutoLogin, staticDir } = {}) {
+export function createApp({ collector, createPersonalContext, production = false, port = 8787, allowedOrigins, trustProxy = false, sessionOptions = {}, audit, devAutoLogin, staticDir } = {}) {
   if (!collector?.snapshot || typeof createPersonalContext !== 'function') throw new Error('collector and createPersonalContext are required')
   const app = express()
   app.disable('x-powered-by')
@@ -27,7 +27,7 @@ export function createApp({ collector, createPersonalContext, production = false
   app.use(express.json({ limit: '16kb', strict: true }))
   // 开发期自动登录默认关闭：只有调用方显式传入 devAutoLogin 才启用，
   // 绝不在此处自动读取 process.env，避免测试与生产被意外开启。
-  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, limiter: loginLimiter, audit, devAutoLogin })
+  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, audit, devAutoLogin })
   const schedule = () => scheduleDto(collector.scheduleOf?.() || [])
   app.get('/api/health', (_req, res) => res.json({ ok: true, status: availabilityDto(collector.snapshot()).status }))
   app.get('/api/availability', (_req, res) => {

@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createApp } from '../src/app.js'
-import { createLoginLimiter } from '../src/browser-sessions.js'
 import { createLoginAudit } from '../src/login-audit.js'
 import { createDevAutoLogin } from '../src/dev-auto-login.js'
 import { trustedOrigins } from '../src/auth-routes.js'
@@ -20,7 +19,7 @@ async function fixture(t, options = {}) {
     const records = history.get(username) || []; history.set(username, records)
     return { account: username, booking: { quotaOf: () => { providerCalls++; return { used: false, account: username } }, listBookings: () => { providerCalls++; return records } }, listApplicationsForDisplay: async () => { providerCalls++; assertActive(); if (username === 'upstream') throw Object.assign(new Error('secret'), { status: 401 }); return [{ id: username }] }, listPendingApplications: async () => [], dispose: () => { disposed++ } }
   }
-  const app = createApp({ collector: { snapshot: () => ({ status: 'error', error: 'PASSWORD=secret', session: 'secret', progress: { done: 1, total: 2 }, data: { dates: [], slots: [], venues: [], raw: 'secret' } }), scheduleOf: () => [{ expression: '* * * * *', command: 'secret', nextRunAt: null }] }, createPersonalContext: factory, sessionOptions: { now: () => clock, idleMs: 1000, absoluteMs: 5000 }, loginLimiter: createLoginLimiter({ now: () => clock, ...options.limiter }), audit: options.audit, ...options.appConfig })
+  const app = createApp({ collector: { snapshot: () => ({ status: 'error', error: 'PASSWORD=secret', session: 'secret', progress: { done: 1, total: 2 }, data: { dates: [], slots: [], venues: [], raw: 'secret' } }), scheduleOf: () => [{ expression: '* * * * *', command: 'secret', nextRunAt: null }] }, createPersonalContext: factory, sessionOptions: { now: () => clock, idleMs: 1000, absoluteMs: 5000 }, audit: options.audit, ...options.appConfig })
   const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r))
   t.after(() => { app.locals.browserSessions.close(); server.closeAllConnections(); server.close() })
   const url = `http://127.0.0.1:${server.address().port}`
@@ -87,13 +86,16 @@ test('TTL disposes context, upstream 401 does not log out browser', async t => {
   assert.equal(f.disposed(), 1); assert.throws(f.guards[0])
 })
 
-test('logout during pending login cannot resurrect session; same username singleflight', async t => {
+test('logout during pending login cannot resurrect session; same-session concurrent login refused', async t => {
   let resolve, started
   const ready = new Promise(r => { started = r })
   let disposed = 0
   const f = await fixture(t, { factory: async ({ username }) => { started(); return new Promise(r => { resolve = () => r({ account: username, dispose: () => disposed++ }) }) } })
   const s = await f.session(); const pending = f.login(s); await ready
-  const s2 = await f.session(); assert.equal((await f.login(s2)).status, 429)
+  // 同一会话在上一次登录未结束前不能再发一次登录（loginPending 保护，仍返回 429）。
+  const again = await f.login(s)
+  assert.equal(again.status, 429)
+  assert.equal(again.body.code, 'LOGIN_IN_PROGRESS')
   await f.request('/api/auth/logout', { method: 'POST', cookie: s.cookie, csrf: s.body.csrfToken, body: {} })
   resolve(); assert.equal((await pending).status, 401); assert.equal(disposed, 1)
   assert.equal((await f.request('/api/auth/session', { cookie: s.cookie })).body.authenticated, false)
@@ -108,13 +110,19 @@ test('captcha login failure gives an actionable manual-login response', async t 
   assert.doesNotMatch(JSON.stringify(r.body), /captcha details/)
 })
 
-test('login cooldown cannot be bypassed with a new browser session; failures sanitized', async t => {
-  const f = await fixture(t, { limiter: { maxAttempts: 2 } })
-  const r = await f.login(await f.session(), 'fail'); assert.equal(r.status, 502); assert.doesNotMatch(JSON.stringify(r.body), /secret|credentials|URL/)
-  assert.equal((await f.login(await f.session(), 'fail')).status, 429); assert.equal(f.calls(), 1)
-  assert.equal((await f.login(await f.session(), 'B')).status, 200)
-  assert.equal((await f.login(await f.session(), 'C')).status, 429)
-  f.tick(300001); assert.equal((await f.login(await f.session(), 'fail')).status, 502)
+test('no server-side login rate limit: repeated failures keep reaching upstream, errors stay sanitized', async t => {
+  const f = await fixture(t)
+  // 失败多次都应当继续请求上游（限频交给 CAS 自己），且响应不泄露上游错误文本。
+  for (let i = 0; i < 6; i++) {
+    const r = await f.login(await f.session(), 'fail')
+    assert.equal(r.status, 502)
+    assert.doesNotMatch(JSON.stringify(r.body), /secret|credentials|URL/)
+  }
+  assert.equal(f.calls(), 6, '每次登录尝试都必须真正到达上游，不再被本地限流拦下')
+  // 不同账号之间不会互相影响，成功登录也不会因为次数累积被拒。
+  for (const name of ['A', 'B', 'C', 'D', 'E', 'F', 'G']) {
+    assert.equal((await f.login(await f.session(), name)).status, 200)
+  }
 })
 
 test('replacement revokes old guard and concurrent same-cookie login cannot rotate twice', async t => {
@@ -330,12 +338,11 @@ test('login audit logs one sanitized line per attempt and never leaks credential
   assert.equal(first.status, 200)
   assert.notEqual(last().account, success.account, '不同账号得到不同指纹')
 
-  // 限流：独立结果码；被拒的请求同样留痕，且每请求只有一条。
-  const limited = await f.login(await f.session(), 'fail')
-  assert.equal(limited.status, 429)
-  assert.equal(last().result, 'rate_limited')
+  // 没有本地限流后，再次失败仍是一次 failed，且每次尝试恰好一条审计。
+  const second = await f.login(await f.session(), 'fail')
+  assert.equal(second.status, 502)
+  assert.equal(last().result, 'failed')
   assert.equal(lines.length, 4)
-  assert.equal(lines.filter(line => parse(line).result === 'rate_limited').length, 1)
 })
 
 test('captcha and invalid payloads are audited with distinct results', async t => {

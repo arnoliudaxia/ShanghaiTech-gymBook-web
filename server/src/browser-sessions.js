@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 
 const token = () => randomBytes(32).toString('base64url')
 export const authRequired = (res) => res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: '请先登录本站个人账号' })
@@ -78,21 +78,4 @@ export function createBrowserSessions({ now = Date.now, idleMs = 8 * 3600_000, a
   }
   const timer = setInterval(sweep, Math.min(idleMs, 60_000)); timer.unref()
   return { create, read, recover, revoke, revokeFamily, assertActive, sweep, close() { clearInterval(timer); for (const s of sessions.values()) deactivate(s); tombstones.clear() } }
-}
-
-/** Bounded process-wide IP and normalized-account buckets, independent of browser cookies. */
-export function createLoginLimiter({ now = Date.now, cooldownMs = 5 * 60_000, maxAttempts = 5, maxKeys = 10_000 } = {}) {
-  const buckets = new Map()
-  const keyOf = value => createHash('sha256').update(value).digest('hex')
-  function acquire(ip, username) {
-    for (const [key, b] of buckets) if (!b.busy && now() >= b.until) buckets.delete(key)
-    const keys = [keyOf(`ip:${ip}`), keyOf(`user:${username.trim().normalize('NFKC').toLowerCase()}`)]
-    if (keys.some(key => { const b = buckets.get(key); return b && (b.busy || b.blocked || b.attempts >= maxAttempts) }) || buckets.size + 2 > maxKeys) return null
-    const entries = keys.map(key => {
-      const b = buckets.get(key) || { attempts: 0, until: now() + cooldownMs, busy: false }
-      b.attempts++; b.busy = true; buckets.set(key, b); return b
-    })
-    return (success) => { for (const [index, b] of entries.entries()) { b.busy = false; if (!success) { b.until = now() + cooldownMs; if (index === 1) b.blocked = true } } }
-  }
-  return { acquire }
 }

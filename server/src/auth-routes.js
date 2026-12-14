@@ -1,4 +1,4 @@
-import { authRequired, createLoginLimiter, equalToken } from './browser-sessions.js'
+import { authRequired, equalToken } from './browser-sessions.js'
 import { createLoginAudit } from './login-audit.js'
 import { createDevAutoLogin } from './dev-auto-login.js'
 
@@ -11,7 +11,7 @@ export function trustedOrigins({ allowedOrigins, port = 8787, production = false
     return value
   }))
 }
-export function installAuthRoutes(app, { sessions, createPersonalContext, origins, limiter = createLoginLimiter(), audit = createLoginAudit(), devAutoLogin }) {
+export function installAuthRoutes(app, { sessions, createPersonalContext, origins, audit = createLoginAudit(), devAutoLogin }) {
   const dev = devAutoLogin || createDevAutoLogin()
   const reply = (res, s) => res.json({ ok: true, authenticated: Boolean(s.context), user: s.context ? { account: s.context.account } : null, csrfToken: s.csrfToken, sessionVersion: s.sessionVersion })
   function originAllowed(req) { return origins.has(req.get('origin')) }
@@ -42,7 +42,7 @@ export function installAuthRoutes(app, { sessions, createPersonalContext, origin
   })
   /**
    * 一次登录尝试的共享实现：手动登录与开发期自动登录都必须走这里，
-   * 保证会话轮换、CSRF、限流与审计行为完全一致，自动登录不是旁路。
+   * 保证会话轮换、CSRF 与审计行为完全一致，自动登录不是旁路。
    */
   async function attemptLogin(req, res, { username, password, auditSuccessAs = 'success' }) {
     const s = req.browserSession
@@ -52,10 +52,11 @@ export function installAuthRoutes(app, { sessions, createPersonalContext, origin
       auditLogin('invalid_request')
       return res.status(400).json({ ok: false, message: '请输入有效账号和密码' })
     }
-    const finish = !s.loginPending && limiter.acquire(req.ip, username)
-    if (!finish) {
-      auditLogin('rate_limited')
-      return res.status(429).json({ ok: false, code: 'LOGIN_LIMITED', message: '登录过于频繁，请五分钟后重试' })
+    // 同一标签页的并发登录只允许一个（防止双提交轮换出两个会话），
+    // 跨账号/跨 IP 的频率控制交给上游 CAS（验证码/锁定）。
+    if (s.loginPending) {
+      auditLogin('login_pending')
+      return res.status(429).json({ ok: false, code: 'LOGIN_IN_PROGRESS', message: '登录进行中，请稍候' })
     }
     s.loginPending = true
     let context
@@ -67,12 +68,10 @@ export function installAuthRoutes(app, { sessions, createPersonalContext, origin
       // The context guard must survive rotation, but not logout/replacement.
       const next = sessions.create(res, context, s)
       guardTarget = next
-      finish(true)
       auditLogin(auditSuccessAs)
       reply(res, next)
     } catch (err) {
       try { await context?.dispose?.() } catch {}
-      finish(false)
       if (!s.active) {
         auditLogin('session_revoked')
         return authRequired(res)
