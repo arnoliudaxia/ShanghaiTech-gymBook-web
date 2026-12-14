@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createApp } from '../src/app.js'
 import { createLoginLimiter } from '../src/browser-sessions.js'
+import { createLoginAudit } from '../src/login-audit.js'
+import { createDevAutoLogin } from '../src/dev-auto-login.js'
 import { trustedOrigins } from '../src/auth-routes.js'
 import { availabilityDto } from '../src/public-dto.js'
 
@@ -18,7 +20,7 @@ async function fixture(t, options = {}) {
     const records = history.get(username) || []; history.set(username, records)
     return { account: username, booking: { quotaOf: () => { providerCalls++; return { used: false, account: username } }, listBookings: () => { providerCalls++; return records } }, listApplicationsForDisplay: async () => { providerCalls++; assertActive(); if (username === 'upstream') throw Object.assign(new Error('secret'), { status: 401 }); return [{ id: username }] }, listPendingApplications: async () => [], dispose: () => { disposed++ } }
   }
-  const app = createApp({ collector: { snapshot: () => ({ status: 'error', error: 'PASSWORD=secret', session: 'secret', progress: { done: 1, total: 2 }, data: { dates: [], slots: [], venues: [], raw: 'secret' } }), scheduleOf: () => [{ expression: '* * * * *', command: 'secret', nextRunAt: null }] }, createPersonalContext: factory, sessionOptions: { now: () => clock, idleMs: 1000, absoluteMs: 5000 }, loginLimiter: createLoginLimiter({ now: () => clock, ...options.limiter }), ...options.appConfig })
+  const app = createApp({ collector: { snapshot: () => ({ status: 'error', error: 'PASSWORD=secret', session: 'secret', progress: { done: 1, total: 2 }, data: { dates: [], slots: [], venues: [], raw: 'secret' } }), scheduleOf: () => [{ expression: '* * * * *', command: 'secret', nextRunAt: null }] }, createPersonalContext: factory, sessionOptions: { now: () => clock, idleMs: 1000, absoluteMs: 5000 }, loginLimiter: createLoginLimiter({ now: () => clock, ...options.limiter }), audit: options.audit, ...options.appConfig })
   const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r))
   t.after(() => { app.locals.browserSessions.close(); server.closeAllConnections(); server.close() })
   const url = `http://127.0.0.1:${server.address().port}`
@@ -42,8 +44,12 @@ test('auth lifecycle, rotation, account isolation, logout guards and private DTO
   }
   assert.equal(f.calls(), 0)
   const pre = await f.session(); assert.equal(pre.body.authenticated, false)
-  assert.match(pre.headers.get('set-cookie'), /HttpOnly/); assert.match(pre.headers.get('set-cookie'), /SameSite=Lax/)
-  assert.doesNotMatch(pre.headers.get('set-cookie'), /Expires|Max-Age|Domain=/i)
+  const setCookie = pre.headers.get('set-cookie')
+  assert.match(setCookie, /HttpOnly/); assert.match(setCookie, /SameSite=Lax/)
+  // 持久 cookie：关浏览器不再强制重新登录。仍必须是 host-only，绝不写 Domain。
+  assert.match(setCookie, /Max-Age=\d+/, 'login survives a browser restart')
+  assert.match(setCookie, /Expires=/)
+  assert.doesNotMatch(setCookie, /Domain=/i, 'cookie stays host-only')
   const a = await f.login(pre)
   assert.equal(a.body.user.account, 'A'); assert.notEqual(a.cookie, pre.cookie); assert.notEqual(a.body.sessionVersion, pre.body.sessionVersion)
   assert.doesNotThrow(f.guards[0])
@@ -289,4 +295,116 @@ test('HTTP dependency graph never imports env collector/service or booking singl
     for (const match of source.matchAll(/(?:from\s*|import\s*)['"]([^'"]+)['"]/g)) if (match[1].startsWith('.')) visit(new URL(match[1], url))
   }
   visit(new URL('../src/app.js', import.meta.url))
+})
+
+test('login audit logs one sanitized line per attempt and never leaks credentials', async t => {
+  const lines = []
+  const f = await fixture(t, { audit: createLoginAudit({ sink: line => lines.push(line), clock: () => new Date('2026-12-14T05:00:00.000Z') }) })
+  const parse = line => JSON.parse(line.replace(/^\[auth\] /, ''))
+  const last = () => parse(lines.at(-1))
+
+  // 成功登录：恰好一条 success，含账号指纹、IP、耗时，不含任何明文凭据。
+  const ok = await f.login(await f.session(), 'A')
+  assert.equal(ok.status, 200)
+  assert.equal(lines.length, 1)
+  const success = last()
+  assert.equal(success.event, 'auth.login')
+  assert.equal(success.result, 'success')
+  assert.equal(success.at, '2026-12-14T05:00:00.000Z')
+  assert.match(success.account, /^[0-9a-f]{10}$/, '账号只以不可逆指纹出现')
+  assert.ok(Number.isInteger(success.ms) && success.ms >= 0)
+  assert.ok(success.ip, '登录尝试记录客户端地址')
+  for (const secret of ['secret', 'gymbook_session', 'password', 'csrf', '"A"', '127.0.0.1:']) {
+    assert.ok(!lines[0].includes(secret), `审计行不得包含 ${secret}`)
+  }
+
+  // 上游失败：只记稳定分类码，不记上游错误原文。
+  assert.equal((await f.login(await f.session(), 'fail')).status, 502)
+  const failure = last()
+  assert.equal(failure.result, 'failed')
+  assert.doesNotMatch(JSON.stringify(failure), /credentials|URL/)
+  assert.equal(lines.length, 2)
+
+  // 同一账号的指纹稳定，不同账号不同。
+  const first = await f.login(await f.session(), 'B')
+  assert.equal(first.status, 200)
+  assert.notEqual(last().account, success.account, '不同账号得到不同指纹')
+
+  // 限流：独立结果码；被拒的请求同样留痕，且每请求只有一条。
+  const limited = await f.login(await f.session(), 'fail')
+  assert.equal(limited.status, 429)
+  assert.equal(last().result, 'rate_limited')
+  assert.equal(lines.length, 4)
+  assert.equal(lines.filter(line => parse(line).result === 'rate_limited').length, 1)
+})
+
+test('captcha and invalid payloads are audited with distinct results', async t => {
+  const lines = []
+  const f = await fixture(t, {
+    audit: createLoginAudit({ sink: line => lines.push(line) }),
+    factory: async () => { throw Object.assign(new Error('captcha details'), { code: 'CAPTCHA_REQUIRED' }) },
+  })
+  const parse = line => JSON.parse(line.replace(/^\[auth\] /, ''))
+  const session = await f.session()
+  assert.equal((await f.login(session, 'captcha')).status, 409)
+  assert.equal(parse(lines.at(-1)).result, 'captcha_required')
+  assert.ok(!lines.at(-1).includes('captcha details'), '上游错误原文不得进入日志')
+
+  const invalid = await f.request('/api/auth/login', { cookie: session.cookie, csrf: session.body.csrfToken, method: 'POST', body: { username: '', password: '' } })
+  assert.equal(invalid.status, 400)
+  assert.equal(parse(lines.at(-1)).result, 'invalid_request')
+  assert.equal(lines.length, 2)
+})
+
+test('dev auto login creates a real session in development but 404s in production', async t => {
+  // 开发环境：自动登录必须走与手动登录完全相同的会话创建路径。
+  const lines = []
+  const dev = await fixture(t, {
+    audit: createLoginAudit({ sink: line => lines.push(line) }),
+    appConfig: { devAutoLogin: createDevAutoLogin({ env: { MYUSERNAME: 'A', PASSWORD: 'secret' }, enabled: true }) },
+  })
+  const pre = await dev.session()
+  const r = await dev.request('/api/auth/dev-login', { method: 'POST', cookie: pre.cookie, csrf: pre.body.csrfToken, body: {} })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.authenticated, true)
+  assert.equal(r.body.user.account, 'A')
+  assert.notEqual(r.cookie, pre.cookie, 'auto login rotates the session like a manual login')
+  assert.equal(JSON.parse(lines.at(-1).replace(/^\[auth\] /, '')).result, 'dev_auto')
+  // 会话真的可用：受保护接口应当放行。
+  assert.equal((await dev.request('/api/booking/quota', { cookie: r.cookie })).status, 200)
+
+  // 生产环境：同一份环境变量配置也不得开启，端点等同于不存在。
+  const prod = await fixture(t, {
+    appConfig: {
+      production: true,
+      allowedOrigins: 'https://gym.example.com',
+      devAutoLogin: createDevAutoLogin({ env: { MYUSERNAME: 'A', PASSWORD: 'secret' }, production: true, enabled: true }),
+    },
+  })
+  const prodPre = await prod.request('/api/auth/session', { sendOrigin: false })
+  const denied = await prod.request('/api/auth/dev-login', {
+    method: 'POST', cookie: prodPre.cookie, csrf: prodPre.body.csrfToken, body: {},
+    headers: { Origin: 'https://gym.example.com' },
+  })
+  assert.equal(denied.status, 404)
+  assert.equal(denied.body.code, 'NOT_FOUND')
+  assert.equal(denied.cookie ?? null, null, 'production must not issue a session cookie')
+  assert.equal(prod.calls(), 0, 'production must not even attempt an upstream login')
+})
+
+test('dev auto login still requires CSRF and a trusted origin', async t => {
+  const f = await fixture(t, {
+    appConfig: { devAutoLogin: createDevAutoLogin({ env: { MYUSERNAME: 'A', PASSWORD: 'secret' }, enabled: true }) },
+  })
+  const pre = await f.session()
+  // 缺 CSRF → 403；跨站 Origin → 403；两者都不得触发自动登录。
+  assert.equal((await f.request('/api/auth/dev-login', { method: 'POST', cookie: pre.cookie, body: {} })).status, 403)
+  assert.equal((await f.request('/api/auth/dev-login', { method: 'POST', cookie: pre.cookie, csrf: pre.body.csrfToken, body: {}, headers: { Origin: 'http://evil.example' } })).status, 403)
+  assert.equal(f.calls(), 0)
+  // 没有启用自动登录时，即使带齐条件也是 404。
+  const off = await fixture(t)
+  const offPre = await off.session()
+  const missing = await off.request('/api/auth/dev-login', { method: 'POST', cookie: offPre.cookie, csrf: offPre.body.csrfToken, body: {} })
+  assert.equal(missing.status, 404)
+  assert.equal(off.calls(), 0)
 })

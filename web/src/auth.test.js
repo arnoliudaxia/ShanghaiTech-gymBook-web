@@ -135,6 +135,15 @@ test('login failure exposes the server error message and no captcha code', async
   assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
 })
 
+test('login rate limiting keeps its specific message even when the response omits message', async t => {
+  const f = await fixture(t)
+  await f.refreshSession()
+  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'LOGIN_LIMITED' }, 429))
+  await assert.rejects(f.login('A', 'wrong'), error => error.code === 'LOGIN_LIMITED' && error.publicMessage === '登录过于频繁，请五分钟后重试')
+  assert.equal(f.auth.error, '登录过于频繁，请五分钟后重试')
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
+})
+
 for (const kind of ['resolve', 'reject']) test(`account switch rejects late business ${kind}, including same account new version`, async t => {
   const f = await fixture(t)
   f.cookie(session('A', 'a1'))
@@ -288,6 +297,91 @@ test('identity mismatch invalidates concurrent old auth status before refreshing
   oldStatus.resolve(response(session('Alice', 'alice1')))
   await assert.rejects(oldRefresh, { name: 'StaleIdentityError' })
   assert.equal(f.auth.user.account, 'Bob')
+})
+
+test('dev auto login stays silent in production and adopts the session when offered', async t => {
+  const f = await fixture(t)
+  // 生产：dev-login 返回 404 → 静默放弃，不写错误、不标为已登录。
+  f.handle(url => url.endsWith('/dev-login') ? response({ ok: false, code: 'NOT_FOUND' }, 404) : response(session(null, 'v1')))
+  assert.equal(await f.devAutoLogin(), null)
+  assert.equal(f.auth.authenticated, false)
+  assert.equal(f.auth.error, '')
+
+  // 开发：服务端给出会话 → 直接生效，前端不接触任何凭据。
+  f.handle(url => url.endsWith('/dev-login')
+    ? response(session('A', 'v2'))
+    : response(url.endsWith('/session') ? session() : session()))
+  const result = await f.devAutoLogin()
+  assert.equal(result.authenticated, true)
+  assert.equal(f.auth.authenticated, true)
+  assert.equal(f.auth.user.account, 'A')
+  // 请求体必须是空对象：凭据只在服务端环境变量里。
+  const devCall = f.calls.find(c => String(c.url).endsWith('/dev-login'))
+  assert.equal(devCall.body, '{}')
+})
+
+test('dev auto login never runs when already authenticated or after a failure', async t => {
+  const f = await fixture(t)
+  f.handle(url => url.endsWith('/dev-login') ? response({ ok: false, code: 'LOGIN_FAILED' }, 502) : response(session(null, 'v1')))
+  assert.equal(await f.devAutoLogin(), null)
+  assert.equal(f.auth.error, '', 'a failed auto login must not surface an error to the user')
+  // 已登录时不发 dev-login 请求。
+  f.cookie(session('A', 'v1'))
+  f.handle(() => response(session('A', 'v1')))
+  await f.refreshSession()
+  assert.equal(f.auth.authenticated, true)
+  const before = f.calls.length
+  assert.equal(await f.devAutoLogin(), null)
+  assert.equal(f.calls.length, before, 'no dev-login call once signed in')
+})
+
+test('a visible page heartbeats the session so reading the timetable does not expire it', async t => {
+  const f = await fixture(t)
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const originalSetInterval = globalThis.setInterval
+  const originalClearInterval = globalThis.clearInterval
+  const listeners = new Map()
+  let beat, cleared, hidden = false
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    location: { protocol: 'https:', hostname: 'offline.test' },
+    localStorage: { removeItem() {} },
+    addEventListener(name, callback) { listeners.set(name, callback) },
+    removeEventListener(name) { listeners.delete(name) },
+  } })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    get visibilityState() { return hidden ? 'hidden' : 'visible' },
+  } })
+  globalThis.setInterval = (fn, ms) => { beat = { fn, ms }; return 1 }
+  globalThis.clearInterval = () => { cleared = true }
+  const stop = f.startAuthSync()
+  t.after(() => {
+    stop()
+    globalThis.setInterval = originalSetInterval
+    globalThis.clearInterval = originalClearInterval
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+    else delete globalThis.window
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)
+    else delete globalThis.document
+  })
+  assert.ok(beat, 'the sync loop must arm a heartbeat')
+  assert.equal(beat.ms, 10 * 60_000, 'interval must be well under the server idle window')
+  // 等 startAuthSync 触发的首次 refresh 落定，否则 state.busy 会让心跳提前返回。
+  await f.refreshSession()
+  // 可见时心跳会真的打 session 接口。
+  let calls = 0
+  f.handle(() => { calls++; return response(session('A', 'v1')) })
+  beat.fn()
+  await f.refreshSession()
+  assert.ok(calls >= 1, 'visible page refreshes the session')
+  // 后台标签页不发请求。
+  hidden = true
+  const before = calls
+  beat.fn()
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(calls, before, 'hidden tabs must not poll')
+  stop()
+  assert.equal(cleared, true, 'stopping sync clears the heartbeat')
 })
 
 test('focus and cross-tab notifications refresh identity without broadcasting secrets', async t => {

@@ -4,7 +4,7 @@ const token = () => randomBytes(32).toString('base64url')
 export const authRequired = (res) => res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: '请先登录本站个人账号' })
 export const equalToken = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-export function createBrowserSessions({ now = Date.now, idleMs = 30 * 60_000, absoluteMs = 12 * 3600_000, maxSessions = 500, maxTombstones = maxSessions * 4, secure = false, cookieName = 'gymbook_session' } = {}) {
+export function createBrowserSessions({ now = Date.now, idleMs = 8 * 3600_000, absoluteMs = 30 * 24 * 3600_000, maxSessions = 500, maxTombstones = maxSessions * 4, secure = false, cookieName = 'gymbook_session', cookieMaxAgeMs = absoluteMs } = {}) {
   const sessions = new Map()
   // Tombstones carry no identity, CSRF token, context or successor id. A stale id
   // can only join an anonymous session to the same revocation family.
@@ -59,7 +59,8 @@ export function createBrowserSessions({ now = Date.now, idleMs = 30 * 60_000, ab
     if (family.revoked) throw Object.assign(new Error('Lineage capacity reached'), { code: 'SESSION_CAPACITY' })
     const s = { id: token(), csrfToken: token(), sessionVersion: token(), family, active: true, created: now(), touched: now(), context, loginPending: false }
     sessions.set(s.id, s)
-    res.cookie(cookieName, s.id, { httpOnly: true, secure, sameSite: 'lax', path: '/' })
+    // 持久 cookie：不写 maxAge 就是 session cookie，关浏览器即失效，会造成反复登录。
+    res.cookie(cookieName, s.id, { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: cookieMaxAgeMs })
     return s
   }
   function cookieId(req) {

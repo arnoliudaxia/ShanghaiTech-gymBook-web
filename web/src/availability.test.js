@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allVenues, groupVenues, isVisibleVenueName, sports } from './sports.js'
+import { allVenues, groupVenues, isSupportedVenueName, isVisibleVenueName, sports } from './sports.js'
 import { slotState } from './availability.js'
 import { freeSlotCount } from './time.js'
 
@@ -19,6 +19,13 @@ test('only supported sports enter navigation; unsupported and unknown names have
   assert.ok(venues.filter(v => v.uncollected).every(v => Object.keys(v.availability).length === 0))
 })
 
+test('uncollected notes list only allowlisted sport venues, never unsupported rooms', () => {
+  const skipped = ['拳击房', '舞蹈房', '跆拳道房', '健美操房', '游泳馆', '匹克球场', '室外篮球场', '整体田径场场地']
+  const notes = skipped.filter(isSupportedVenueName)
+  assert.deepEqual(notes, ['游泳馆', '匹克球场'])
+  // Unsupported rooms stay out even when they are the only skipped entries.
+  assert.deepEqual(['拳击房', '舞蹈房', '跆拳道房', '健美操房'].filter(isSupportedVenueName), [])
+})
 test('basketball, athletics and outdoor football are hidden in selectors and footer notes', () => {
   const hidden = ['室外篮球场', '室内篮球场', '整体田径场地', '整体田径场场地', '室外足球场']
   const names = [...hidden, '游泳馆', '新增场馆', '排球场']

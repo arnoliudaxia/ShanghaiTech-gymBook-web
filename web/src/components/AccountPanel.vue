@@ -97,32 +97,32 @@ onBeforeUnmount(clearPassword)
 .account-trigger:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
 .account-icon { width: 26px; height: 26px; flex: none; }
 .account-trigger-copy { display: grid; gap: 4px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.account-trigger-title { font-size: 16px; font-weight: 800; line-height: 1.4; }
-.account-trigger-detail { font-size: 12px; line-height: 1.5; }
+.account-trigger-title { font-size: var(--fs-2); font-weight: 800; line-height: 1.4; }
+.account-trigger-detail { font-size: var(--fs-1); line-height: 1.5; }
 .account-trigger-detail > span { display: block; }
-.account-trigger-state { flex: none; font-size: 12px; font-weight: 700; }
+.account-trigger-state { flex: none; font-size: var(--fs-1); font-weight: 700; }
 .account-trigger.is-authenticated { background: var(--surface); color: var(--ink); border-width: 2px; }
-.account-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font-size: 13px; }
-.account-close span { font-size: 22px; line-height: 1; }
+.account-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font-size: var(--fs-1); }
+.account-close span { font-size: var(--fs-3); line-height: 1; }
 .account-dialog { box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
 .account-dialog::backdrop { background: #10251bcc; }
 .account-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-h2 { margin: 0; font-size: 23px; overflow-wrap: anywhere; }
-p { font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
-.account-intro { margin: 12px 0 24px; color: var(--muted); font-size: 14px; }
+h2 { margin: 0; font-size: var(--fs-3); overflow-wrap: anywhere; }
+p { font-size: var(--fs-2); line-height: 1.8; overflow-wrap: anywhere; }
+.account-intro { margin: 12px 0 24px; color: var(--muted); font-size: var(--fs-2); }
 .account-identity { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
-.account-identity strong { font-size: 18px; }
+.account-identity strong { font-size: var(--fs-3); }
 .account-captcha { display: grid; gap: 8px; margin: 0 0 4px; padding: 14px 16px; border: 1px solid var(--accent-soft-deep); border-radius: 10px; background: var(--bg); }
-.account-captcha h3 { margin: 0; font-size: 14px; }
-.account-captcha p, .account-captcha li { margin: 0; font-size: 13px; line-height: 1.8; }
+.account-captcha h3 { margin: 0; font-size: var(--fs-2); }
+.account-captcha p, .account-captcha li { margin: 0; font-size: var(--fs-2); line-height: 1.8; }
 .account-captcha ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
 .account-captcha a { color: var(--ink); font-weight: 700; }
-.account-captcha code { font-size: 12px; overflow-wrap: anywhere; }
+.account-captcha code { font-size: var(--fs-1); overflow-wrap: anywhere; }
 .account-privacy { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
 .account-privacy > p { margin: 0 0 10px; }
-summary { width: fit-content; padding: 5px 0; cursor: pointer; font-size: 12px; }
+summary { width: fit-content; padding: 5px 0; cursor: pointer; font-size: var(--fs-1); }
 form { display: grid; gap: 10px; }
-label { font-size: 13px; font-weight: 700; }
+label { font-size: var(--fs-2); font-weight: 700; }
 input { box-sizing: border-box; min-width: 0; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
 form button { margin-top: 8px; min-height: 46px; }
 @media (max-width: 560px) { .account-dialog { padding: 20px; } }

@@ -84,18 +84,10 @@ test('account keeps native dialog and password lifecycle without a status rechec
   assert.doesNotMatch(source, /refreshSession|account-check|重新检查账号状态/)
 })
 
-test('header stacks account below appearance, left-aligned and width-constrained', () => {
+test('account remains in the header and appearance moves to the footer', () => {
   const app = readFileSync(new URL('./App.vue', import.meta.url), 'utf8')
-  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
-  assert.match(app, /class="header-tools"><div class="header-appearance"><ThemePicker \/><\/div><div class="header-account"><AccountPanel \/><\/div><\/div><\/header>/)
-  const tools = styles.match(/\.header-tools \{([^}]+)\}/)[1]
-  assert.match(tools, /display: flex;/)
-  assert.match(tools, /flex-direction: column;/)
-  assert.match(tools, /align-items: flex-start;/)
-  assert.match(styles, /\.header-appearance \{ min-width: 0; max-width: 100%; \}/)
-  assert.match(styles, /\.header-account \{ width: 340px; min-width: 0; max-width: 100%; \}/)
-  assert.match(styles, /@media \(max-width: 760px\) \{\s*\.header-tools \{ gap: 16px; \}\s*\.header-account \{ width: 100%; \}/)
-  assert.match(styles, /\.header-tools \.theme-options \{ flex-wrap: wrap; \}/)
+  assert.match(app, /<header class="site-header"[^>]*>[\s\S]*<AccountPanel \/>\s*<\/header>/)
+  assert.match(app, /<footer[^>]*>.*<ThemePicker \/>.*<\/footer>/)
   // Only the guest notice is removed; the existing auth error stays visible outside the dialog.
   assert.doesNotMatch(app, /当前为公共查询模式|正在检查个人登录状态|<p v-else-if="!auth.authenticated"/)
   assert.match(app, /<p v-if="auth.error" class="notice notice-error" role="alert">{{ auth.error }}<\/p>/)

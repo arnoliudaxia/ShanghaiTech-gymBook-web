@@ -25,8 +25,15 @@ export function allVenues(data) {
   }
   return venues.filter(venue => isVisibleVenueName(venue.name))
 }
+export function sportFor(name) {
+  return sports.find(sport => sport.match.test(name))
+}
+// Only allowlisted sports are navigable, so only their venues belong in user-facing notes.
+export function isSupportedVenueName(name) {
+  return isVisibleVenueName(name) && Boolean(sportFor(name))
+}
 export function groupVenues(venues) {
   return sports.map(sport => ({ ...sport, venues: venues.filter(venue =>
-    isVisibleVenueName(venue.name) && sports.find(s => s.match.test(venue.name))?.id === sport.id,
+    isSupportedVenueName(venue.name) && sportFor(venue.name)?.id === sport.id,
   ) })).filter(group => group.venues.length)
 }

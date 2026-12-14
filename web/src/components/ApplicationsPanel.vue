@@ -198,19 +198,19 @@ function markUnknown(application, message) {
 <style scoped>
 .applications-panel { padding: 18px; margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.panel-head h2 { margin: 0; font-size: 16px; }
-.btn { padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.panel-head h2 { margin: 0; font-size: var(--fs-4); }
+.btn { padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-2); cursor: pointer; }
 .btn:disabled { cursor: not-allowed; opacity: .5; }
 .application-toolbar, .application-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .application-toolbar { justify-content: space-between; margin-top: 14px; }
-.hint, .application-details p { color: var(--muted); font-size: 12px; line-height: 1.7; }
+.hint, .application-details p { color: var(--muted); font-size: var(--fs-2); line-height: 1.7; }
 .application-list { list-style: none; padding: 0; margin: 14px 0 0; }
 .application-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .application-details { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
-h3 { margin: 0 0 8px; font-size: 14px; }
+h3 { margin: 0 0 8px; font-size: var(--fs-3); }
 p { margin: 6px 0; }
 a { color: var(--accent-soft-deep); }
-.tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: var(--fs-1); }
 .danger { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
 .application-confirm, .application-notice { padding: 14px; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; line-height: 1.7; overflow-wrap: anywhere; }
 .application-confirm, .warning { color: var(--error-text); border-color: var(--error-line); background: var(--error-bg); }
