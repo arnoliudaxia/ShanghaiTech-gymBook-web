@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { sports } from './sports.js'
 import {
   DEFAULT_THEME, STORAGE_KEY, applyTheme, readTheme, resolveTheme, safeStorage, saveTheme, themeIds, themes,
@@ -80,13 +80,23 @@ test('every theme overrides exactly the same CSS tokens as the default palette',
   assert.ok(css.includes(':root {'), 'default palette still lives on :root')
   const tokens = text => new Set([...text.matchAll(/(--[a-z0-9-]+):/g)].map(m => m[1]))
   const base = tokens(block(':root {'))
-  const expected = new Set([...base].filter(token => !['--font-sans', '--font-mono'].includes(token)))
-  assert.ok(expected.size > 30, 'the palette should cover the full token set')
+  // 字体栈与字号阶梯不是配色，主题块不需要重复它们。
+  const palette = new Set([...base].filter(token => !/^--(?:font|fs)-/.test(token)))
+  assert.ok(palette.size > 10, 'the palette should cover the semantic colour tokens')
+  // 每个调色板变量都必须真的被 var() 使用过：改版常常留下死变量，
+  // 它们会在 4 套主题里各重复一遍，白白占用篇幅且误导后来者。
+  // 组件自己的 <style> 也允许消费调色板变量，所以一起扫描。
+  const consumers = [css, source('./App.vue'),
+    ...readdirSync(new URL('./components/', import.meta.url))
+      .filter(name => name.endsWith('.vue'))
+      .map(name => source(`./components/${name}`))].join('\n')
+  const used = new Set([...consumers.matchAll(/var\(\s*(--[a-z0-9-]+)/g)].map(match => match[1]))
+  assert.deepEqual([...palette].filter(token => !used.has(token)).sort(), [], 'palette tokens must be referenced by var()')
   for (const id of themeIds.filter(id => id !== DEFAULT_THEME)) {
     const selector = `:root[data-theme="${id}"] {`
     assert.ok(css.includes(selector), `missing palette block for ${id}`)
     const actual = tokens(block(selector))
-    assert.deepEqual([...actual].sort(), [...expected].sort(), `${id} must cover every token`)
+    assert.deepEqual([...actual].sort(), [...palette].sort(), `${id} must cover every token`)
   }
 })
 
