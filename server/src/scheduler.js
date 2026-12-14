@@ -93,6 +93,7 @@ export function loadRules() {
 
 /**
  * 启动调度。handler 收到 rule；返回 Promise 时会被等待（同一规则不重叠执行）。
+ * handler 若返回 { status: 'error' } 视为失败：refresh() 用返回值而不是抛错报告失败。
  */
 export function startScheduler({ handler, onLog = console.log } = {}) {
   let rules
@@ -136,8 +137,14 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
         rule.running = true
         const startedAt = Date.now()
         try {
-          await handler(rule)
-          onLog(`[cron] ${rule.expression} 刷新完成，用时 ${Math.round((Date.now() - startedAt) / 1000)}s`)
+          // refresh() 不抛错而是返回 state；必须看 status，否则失败会被记成「刷新完成」。
+          const outcome = await handler(rule)
+          const seconds = Math.round((Date.now() - startedAt) / 1000)
+          if (outcome?.status === 'error') {
+            onLog(`[cron] ${rule.expression} 刷新失败（${outcome.errorClass || 'unknown'}）：${outcome.error || '未知错误'}，用时 ${seconds}s`)
+          } else {
+            onLog(`[cron] ${rule.expression} 刷新完成，用时 ${seconds}s`)
+          }
         } catch (err) {
           onLog(`[cron] ${rule.expression} 刷新失败：${err?.message || err}`)
         } finally {

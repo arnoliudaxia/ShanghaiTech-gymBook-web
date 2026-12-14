@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT } from './env.js'
 import { AuthLostError, TreeClient, loginOa, SLOTS } from './oa.js'
+import { refreshErrorClass, refreshErrorText, refreshFailure } from './refresh-error.js'
 import { createSessionRecovery, createOaReadonlyFetch } from './oa-readonly.js'
 
 const USER = process.env.MYUSERNAME
@@ -30,6 +31,7 @@ export const state = {
   status: 'idle', // idle | loading | ready | error
   data: null,
   error: null,
+  errorClass: null, // 稳定分类码，仅服务端日志使用
   trigger: null, // cron | manual
   startedAt: 0,
   finishedAt: 0,
@@ -166,12 +168,13 @@ export async function refresh({ includeAll = false, days = 3, trigger = 'manual'
 
   state.status = 'loading'
   state.error = null
+  state.errorClass = null
   state.trigger = trigger
   state.startedAt = Date.now()
   state.progress = { done: 0, total: 0 }
 
   try {
-    if (!USER || !PASS) throw new Error('未配置 MYUSERNAME / PASSWORD')
+    if (!USER || !PASS) throw refreshFailure('未配置 MYUSERNAME / PASSWORD', 'unconfigured')
 
     let treeCookie = await ensureSession()
     let tree = new TreeClient(treeCookie)
@@ -185,7 +188,7 @@ export async function refresh({ includeAll = false, days = 3, trigger = 'manual'
       tree = new TreeClient(treeCookie)
       all = await tree.discover()
     }
-    if (!all.length) throw new Error('未发现任何场馆分类，接口可能又变了')
+    if (!all.length) throw refreshFailure('未发现任何场馆分类，接口可能又变了', 'discovery_empty')
 
     const venues = all.filter((v) => venueAllowed(v.name) && (includeAll || v.children > 0))
 
@@ -238,16 +241,16 @@ export async function refresh({ includeAll = false, days = 3, trigger = 'manual'
       treeCookie = await relogin('采集途中认证失效', treeCookie)
       tree = new TreeClient(treeCookie)
       await collect(authLost.splice(0), { countProgress: false })
-      if (authLost.length) throw new Error(`登录态反复失效，${authLost.length} 个格子未能取到`)
+      if (authLost.length) throw refreshFailure(`登录态反复失效，${authLost.length} 个格子未能取到`, 'auth_lost_repeat')
     }
 
     const missing = tasks.length - cells.size
     const missRatio = missing / tasks.length
     if (missRatio > 0.2) {
       // 数据太残缺，宁可不更新，也不要用错的“全约满”覆盖上次快照
-      throw new Error(`采集失败过多（${missing}/${tasks.length}），已保留上次快照`)
+      throw refreshFailure(`采集失败过多（${missing}/${tasks.length}），已保留上次快照`, 'too_many_missing')
     }
-    if (missing > 0) console.warn(`[refresh] 有 ${missing} 个格子未取到，标记为 null（前端显示 ×）`)
+    if (missing > 0) console.warn(`[refresh] 有 ${missing} 个格子未取到，标记为 null（前端显示「未获取」）`)
 
     const data = {
       generatedAt: new Date().toISOString(),
@@ -275,7 +278,10 @@ export async function refresh({ includeAll = false, days = 3, trigger = 'manual'
     persist(data)
   } catch (err) {
     state.status = 'error'
-    state.error = err?.message || String(err)
+    // 只把白名单来源的文案放进 state.error；上游原始 message 只出现在服务端日志的分类码里。
+    state.error = refreshErrorText(err)
+    state.errorClass = refreshErrorClass(err)
+    console.warn(`[refresh] 采集失败（${state.errorClass}）`)
     state.finishedAt = Date.now()
   }
   return state

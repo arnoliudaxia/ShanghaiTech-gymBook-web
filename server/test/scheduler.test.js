@@ -183,6 +183,43 @@ test('invalid reload preserves existing idle rules, timers and next run without 
   assert.equal(h.pending.size, 1)
 })
 
+// refresh() 失败时返回 { status:'error' } 而不是抛错；调度器必须据此记「刷新失败」，
+// 否则生产日志只会出现「刷新完成」，失败被彻底隐没（真实事故：MYUSERNAME 未配置）。
+for (const outcome of [
+  { status: 'error', errorClass: 'unconfigured', error: '未配置 MYUSERNAME / PASSWORD' },
+  { status: 'error' },
+  { status: 'ready' },
+]) {
+  const label = outcome.status === 'error' ? `error ${outcome.errorClass ?? '(无分类)'}` : 'ready'
+  test(`a handler reporting ${label} is logged as ${outcome.status === 'error' ? 'failure' : 'success'}`, async (t) => {
+    const h = setup(t, () => outcome)
+    const timer = h.scheduler.rules[0].timer
+    await h.fire(timer)
+    const line = h.logs.find((message) => message.includes('刷新'))
+    assert.ok(line, 'handler completion must always be logged')
+    if (outcome.status === 'error') {
+      assert.match(line, /刷新失败/)
+      assert.doesNotMatch(line, /刷新完成/)
+      assert.match(line, new RegExp(outcome.errorClass ?? 'unknown'), '失败日志必须带稳定分类码')
+      if (outcome.error) assert.ok(line.includes(outcome.error), '自造文案应原样带出便于排查')
+    } else {
+      assert.match(line, /刷新完成/)
+      assert.doesNotMatch(line, /刷新失败/)
+    }
+    assert.equal(h.pending.size, 1, '失败也必须重新挂载下一轮')
+  })
+}
+
+test('a throwing handler is still logged as failure and rearmed', async (t) => {
+  const h = setup(t, () => { throw new Error('scheduler upstream exploded') })
+  const timer = h.scheduler.rules[0].timer
+  await h.fire(timer)
+  const line = h.logs.find((message) => message.includes('刷新失败'))
+  assert.ok(line)
+  assert.doesNotMatch(line, /刷新完成/)
+  assert.equal(h.pending.size, 1)
+})
+
 test('invalid reload during a handler does not arm a second timer or invalidate its completion', async (t) => {
   const work = deferred()
   let calls = 0
