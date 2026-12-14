@@ -135,11 +135,49 @@ async function changeSession(path, payload) {
 export const login = (username, password) => changeSession('/api/auth/login', { username, password })
 export const logout = () => changeSession('/api/auth/logout', {})
 
+/**
+ * 开发期自动登录。服务端只在非生产且显式开关时提供 /api/auth/dev-login，
+ * 否则返回 404——前端据此完全静默，生产页面不会收到任何额外请求语义。
+ * 凭据只存在于服务端环境变量，前端不接触也不存储。
+ */
+export async function devAutoLogin() {
+  if (state.busy || state.authenticated) return null
+  const ticket = revision
+  try {
+    const pre = await statusRequest()
+    if (ticket !== revision) return null
+    if (pre.authenticated) { apply(pre); return pre }
+    const response = await fetch('/api/auth/dev-login', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': pre.csrfToken },
+      body: '{}',
+    })
+    // 生产/未配置时服务端返回 404，静默放弃，不写入 state.error。
+    if (!response.ok) return null
+    const body = await response.json().catch(() => null)
+    if (ticket !== revision || !body?.ok) return null
+    apply(body)
+    notify()
+    return body
+  } catch {
+    // 自动登录失败绝不能挡住页面正常的匿名浏览。
+    return null
+  }
+}
+// 页面开着但只是看表格时也算活动，否则会被服务端判为空闲超时。
+// 只延长会话寿命，不轮换身份，因此不会打断正在进行的预约提交。
+const HEARTBEAT_MS = 10 * 60_000
 // 只广播无秘密通知；身份、token、密码均不写入浏览器存储。
 export function startAuthSync() {
   if (stopSync) return stopSync
+  let heartbeat
   const refresh = () => {
     if (state.busy) { refreshQueued = true; return }
+    refreshSession().catch(() => {})
+  }
+  const beat = () => {
+    // 后台标签页不发请求；繁忙时让调用方排队，避免与登录/登出交错。
+    if (state.busy || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
     refreshSession().catch(() => {})
   }
   if (typeof window !== 'undefined') {
@@ -148,12 +186,17 @@ export function startAuthSync() {
       channel.onmessage = event => { if (event.data === 'identity-changed') refresh() }
     }
     window.addEventListener('focus', refresh)
+    heartbeat = setInterval(beat, HEARTBEAT_MS)
+    heartbeat?.unref?.()
     // 迁移清除旧版本联系人缓存，不再跨身份使用。
     try { window.localStorage.removeItem('gymbook.booking.form') } catch {}
   }
   refresh()
+  // 开发期自动登录：服务端未开启时立即 404，生产行为不变。
+  void devAutoLogin()
   stopSync = () => {
     if (typeof window !== 'undefined') window.removeEventListener('focus', refresh)
+    clearInterval(heartbeat)
     channel?.close(); channel = null; stopSync = null
   }
   return stopSync

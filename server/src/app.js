@@ -1,6 +1,7 @@
 import express from 'express'
 import { createBrowserSessions, authRequired } from './browser-sessions.js'
 import { installAuthRoutes, trustedOrigins } from './auth-routes.js'
+import { createDevAutoLogin } from './dev-auto-login.js'
 import { installApplicationsRoutes } from './applications-api.js'
 import { availabilityDto, scheduleDto } from './public-dto.js'
 import { bookingDatePolicy } from '../../shared/booking-date.mjs'
@@ -12,7 +13,7 @@ const THIRD_PARTY = { 有: '0', 无: '1' }
 const slotLabel = slot => { const h = 10 + Number(slot); return `${String(h).padStart(2, '0')}:00-${String(h + 1).padStart(2, '0')}:00` }
 
 /** Pure HTTP factory: no env, collector startup, disk credentials or global booking singleton. */
-export function createApp({ collector, createPersonalContext, production = false, port = 8787, allowedOrigins, trustProxy = false, sessionOptions = {}, loginLimiter, staticDir } = {}) {
+export function createApp({ collector, createPersonalContext, production = false, port = 8787, allowedOrigins, trustProxy = false, sessionOptions = {}, loginLimiter, audit, devAutoLogin, staticDir } = {}) {
   if (!collector?.snapshot || typeof createPersonalContext !== 'function') throw new Error('collector and createPersonalContext are required')
   const app = express()
   app.disable('x-powered-by')
@@ -24,7 +25,9 @@ export function createApp({ collector, createPersonalContext, production = false
   app.locals.browserSessions = sessions
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
   app.use(express.json({ limit: '16kb', strict: true }))
-  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, limiter: loginLimiter })
+  // 开发期自动登录默认关闭：只有调用方显式传入 devAutoLogin 才启用，
+  // 绝不在此处自动读取 process.env，避免测试与生产被意外开启。
+  const auth = installAuthRoutes(app, { sessions, createPersonalContext, origins, limiter: loginLimiter, audit, devAutoLogin })
   const schedule = () => scheduleDto(collector.scheduleOf?.() || [])
   app.get('/api/health', (_req, res) => res.json({ ok: true, status: availabilityDto(collector.snapshot()).status }))
   app.get('/api/availability', (_req, res) => {
