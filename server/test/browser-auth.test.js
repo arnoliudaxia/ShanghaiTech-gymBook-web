@@ -345,6 +345,62 @@ test('login audit logs one sanitized line per attempt and never leaks credential
   assert.equal(lines.length, 4)
 })
 
+test('prepare conflict resolves the snapshot venue by venueId, not by the OA venue type name', async t => {
+  // 快照里的展示名是「室内羽毛球场」，而 body.venue 是 OA 场馆类型名「羽毛球场」。
+  // 二者对不上，旧实现按 name 匹配会让这两个场馆的 conflict 永远为 null。
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const venues = [
+    { id: '63_6', name: '室内羽毛球场', availability: { [date]: { '11:00-12:00': ['羽毛球场地1号', '羽毛球场地2号'] } } },
+    { id: '63_7', name: '室内乒乓球场', availability: { [date]: { '11:00-12:00': ['乒乓球场地1号'] } } },
+    { id: '63_8', name: '网球场', availability: { [date]: { '11:00-12:00': [] } } },
+  ]
+  const f = await fixture(t, {
+    appConfig: { }, // 快照由下面的 collector 覆盖
+  })
+  // 覆盖 collector 需要重建 app：直接用 createApp 构造一个带快照的实例
+  const { createApp: make } = await import('../src/app.js')
+  const app = make({
+    collector: { snapshot: () => ({ status: 'ready', data: { dates: [date], slots: ['11:00-12:00'], venues, skipped: [], generatedAt: new Date().toISOString() } }), scheduleOf: () => [] },
+    createPersonalContext: async ({ username }) => ({ account: username, booking: {
+      quotaOf: () => ({ used: false }),
+      prepareBooking: () => ({ overrides: { field32340: '4', field31901: date, field31902: '1', field31883: '63_13' }, payload: {} }),
+      listBookings: () => [],
+    } }),
+    sessionOptions: { now: () => 1000, idleMs: 1000, absoluteMs: 5000 },
+    audit: createLoginAudit({ sink: () => {} }),
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise(r => server.once('listening', r))
+  t.after(() => { app.locals.browserSessions.close(); server.closeAllConnections(); server.close() })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const session = async () => {
+    const res = await fetch(base + '/api/auth/session', { headers: { Origin: origin } })
+    const cookie = res.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+    return { cookie, body: await res.json() }
+  }
+  const s = await session()
+  const login = await fetch(base + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-CSRF-Token': s.body.csrfToken, Cookie: s.cookie }, body: JSON.stringify({ username: 'A', password: 'secret' }) })
+  const logged = await login.json()
+  const cookie = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+  const prepare = venueId => fetch(base + '/api/booking/prepare', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'X-CSRF-Token': logged.csrfToken, Cookie: cookie, 'X-Session-Version': logged.sessionVersion },
+    body: JSON.stringify({ venue: '羽毛球场', date, slot: '1', siteId: '63_13', venueId, people: 1, personType: '学生', thirdParty: '无', owner: 'x', phone: '1' }),
+  }).then(r => r.json())
+  // 羽毛球：venueId 能匹配上，conflict 给出真实空闲场地
+  const badminton = await prepare('63_6')
+  assert.deepEqual(badminton.conflict, { available: ['羽毛球场地1号', '羽毛球场地2号'], ok: true })
+  // 乒乓球（展示名与类型名都不同）：同样能匹配
+  const pingpong = await prepare('63_7')
+  assert.deepEqual(pingpong.conflict, { available: ['乒乓球场地1号'], ok: true })
+  // 约满：数组为空但仍是「有信息」的状态
+  const full = await prepare('63_8')
+  assert.deepEqual(full.conflict, { available: [], ok: false })
+  // 未知 venueId：保持 null 而不是猜一个
+  const unknown = await prepare('does-not-exist')
+  assert.deepEqual(unknown.conflict, { available: null, ok: null })
+})
+
 test('captcha and invalid payloads are audited with distinct results', async t => {
   const lines = []
   const f = await fixture(t, {

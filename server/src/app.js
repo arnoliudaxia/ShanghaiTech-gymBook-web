@@ -67,7 +67,10 @@ export function createApp({ collector, createPersonalContext, production = false
       const b = req.personalContext.booking
       const plan = await b.prepareBooking(body)
       sessions.assertActive(req.browserSession)
-      const venue = collector.snapshot().data?.venues?.find(v => v.name === body.venue)
+      // 按快照场馆 id 匹配（前端传 venueId）。不能用 body.venue：它是 OA 场馆类型名
+      // （羽毛球场 / 乒乓球），而快照里存的是展示名（室内羽毛球场 / 室内乒乓球场），
+      // 按名字比较会让这两个场馆永远匹配不到，conflict 恒为 null。
+      const venue = collector.snapshot().data?.venues?.find(v => String(v.id) === String(body.venueId))
       const courts = venue?.availability?.[body.date]?.[slotLabel(body.slot)] ?? null
       // Explicit safe form fields only; never expose hidden OA tokens or the submission payload.
       const safeFields = ['field32340', 'field31901', 'field31902', 'field31883', 'field31884', 'field31885', 'field31888', 'field31889', 'field31892', 'field31904', 'field31905']
