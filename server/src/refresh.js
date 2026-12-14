@@ -1,16 +1,14 @@
 /**
  * 一次性刷新（供系统 cron / Windows 任务计划调用）
- *   node server/src/refresh.js            # 忽略“整体预约”型场馆
- *   node server/src/refresh.js --all      # 连田径场/足球场/篮球场一起采
+ * 只采集 5 类可在线预约的场馆（见 service.js 的 ALLOWED_VENUES）。
  * 采集结果会写入 server/data/snapshot.json，常驻服务启动时直接复用。
  */
 import './env.js'
 import { refresh } from './service.js'
 
-const includeAll = process.argv.includes('--all')
 const startedAt = Date.now()
 
-const snap = await refresh({ includeAll })
+const snap = await refresh()
 if (snap.status === 'ready') {
   const v = snap.data.venues.length
   const rows = snap.data.venues.reduce(

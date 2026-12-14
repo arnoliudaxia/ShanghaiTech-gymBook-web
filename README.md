@@ -54,8 +54,11 @@ npm start                 # http://localhost:8787
 
 ```bash
 npm run refresh           # 采集一次后退出
-npm run refresh:all       # 连「整体预约」型场馆（children=0）一起采
 ```
+
+只采集 5 类可在线预约的场馆（羽毛球 / 乒乓球 / 网球 / 匹克球 / 排球），
+与 `server/src/service.js` 的 `ALLOWED_VENUES` 一致；整体预约型场馆（`children=0`）
+无法逐片查询空闲，因此从不采集。
 
 测试：
 
@@ -181,7 +184,7 @@ gymbook-web/
 
 ### 命令行边界
 
-`npm run refresh` / `refresh:all` 仍可使用后台账号采集空闲。命令行入口只有这两个：旧的 `book.js`、`portal-login.js` 已删除，任何入口都无法借用 `.env` 身份预约或访问个人门户；预约与撤销只能走网页的个人登录会话。
+`npm run refresh` 仍可使用后台账号采集空闲，这是唯一的命令行入口：旧的 `book.js`、`portal-login.js` 已删除，任何入口都无法借用 `.env` 身份预约或访问个人门户；预约与撤销只能走网页的个人登录会话。
 
 预约参数中的 `siteId` 是场地树节点 id，可从 `/api/availability` 返回的 `venue.courtIds` 中查到。
 

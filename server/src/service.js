@@ -163,7 +163,7 @@ restore()
 restoreSession()
 
 /* ----------------------------------------------------------- 采集 */
-export async function refresh({ includeAll = false, days = 3, trigger = 'manual' } = {}) {
+export async function refresh({ days = 3, trigger = 'manual' } = {}) {
   if (state.status === 'loading') return state
 
   state.status = 'loading'
@@ -190,7 +190,9 @@ export async function refresh({ includeAll = false, days = 3, trigger = 'manual'
     }
     if (!all.length) throw refreshFailure('未发现任何场馆分类，接口可能又变了', 'discovery_empty')
 
-    const venues = all.filter((v) => venueAllowed(v.name) && (includeAll || v.children > 0))
+    // 只有这 5 类场馆支持在线预约；children > 0 表示有具体子场地，
+    // 逐片查空闲才有意义（整体预约型场馆只返回一个“能不能约”的布尔值）。
+    const venues = all.filter((v) => venueAllowed(v.name) && v.children > 0)
 
     // 场地树静态列表：名称 → 节点 id，预约时作为 field31883 提交
     for (const venue of venues) {
