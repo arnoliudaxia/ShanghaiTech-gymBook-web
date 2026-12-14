@@ -104,9 +104,10 @@ gymbook-web/
 │     ├─ portal.js / applications-api.js / cancellation.js  # 门户任务、待审核申请与撤销
 │     ├─ app.js / index.js   # Express 应用装配与启动
 │     ├─ auth-routes.js / browser-sessions.js / personal-context.js / session-config.js
-│     │                      # 浏览器会话、个人上游上下文、CSRF、登录限流与会话寿命
+│     │                      # 浏览器会话、个人上游上下文、CSRF 与会话寿命
 │     ├─ login-audit.js      # 登录审计（不记任何凭据）
 │     ├─ dev-auto-login.js   # 仅开发期使用的自动登录
+│     ├─ refresh-error.js    # 采集失败归类与脱敏（只外露固定文案 + 分类码）
 │     ├─ cron.js / scheduler.js / refresh.js      # cron 解析、调度与 CLI 一次性采集
 └─ web/
    └─ src/
@@ -140,7 +141,7 @@ gymbook-web/
 4. 从响应取得单号，再读取 `ViewRequest.jsp?requestid=...` 及其只读详情页，核对本人、工作流和预约字段，以申请单确实存在作为提交成功标志；明确失败响应即使留下草稿也不判成功。场地树不用于决定成败，审批是否通过仍以 OA 为准。
 
 已确认 `src=submit` 是必要的操作字段，成功和失败均可能通过 HTML 内的 JS 导向不同结果页，不能只看首个 HTTP 状态码。
-个人模式默认不保存原始 OA 响应、表单或凭据诊断。历史 `server/data/booking-diagnostics/` 可能仍含个人信息和隐藏 token，不可上传，应由管理员按需安全清理。个人操作安全记录与认证凭据分开保存。
+个人模式不保存原始 OA 响应、表单或凭据诊断：诊断写入器已删除，仓库里不再有任何落盘 OA 响应正文的代码。历史上可能残留的 `server/data/booking-diagnostics/` 目录含个人信息和隐藏 token，不可上传，应由管理员按需安全清理。个人操作安全记录与认证凭据分开保存。
 详见 [接口与审计记录](docs/booking-api.md)。
 
 不做自动重试（提交无幂等性，重复 POST 会生成多张申请单）；每次都必须人点一次。
@@ -180,7 +181,7 @@ gymbook-web/
 
 ### 命令行边界
 
-`npm run refresh` / `refresh:all` 仍可使用后台账号采集空闲。旧的 `book.js` 和 `portal-login.js` 不再允许借用 `.env` 身份预约或访问个人门户；请使用网页的个人登录入口。
+`npm run refresh` / `refresh:all` 仍可使用后台账号采集空闲。命令行入口只有这两个：旧的 `book.js`、`portal-login.js` 已删除，任何入口都无法借用 `.env` 身份预约或访问个人门户；预约与撤销只能走网页的个人登录会话。
 
 预约参数中的 `siteId` 是场地树节点 id，可从 `/api/availability` 返回的 `venue.courtIds` 中查到。
 
@@ -262,6 +263,10 @@ gymbook-web/
   避免半残缺数据覆盖正确数据；少量失败（≤20%）标记为 `null`，前端显示「未获取」。
 - 登录页要求验证码（失败次数过多触发）时会抛出明确提示，
   需要在浏览器手动登录一次解除；正常情况下登录频率极低（只在会话失效时），不会触发。
+- **失败文案脱敏**：采集失败对外只给固定中文（`refresh-error.js`），上游原始错误信息
+  只以稳定分类码出现在服务端日志里（`[refresh] 采集失败（captcha_required）`），
+  与登录审计「只记分类码、不记凭据」同一原则。调度日志按 `refresh()` 返回的 `status`
+  判定成败，失败会明确记「刷新失败（分类码）」，不会记成「刷新完成」。
 - ⚠️ 该接口正常响应的 `content-type` 也是 `text/html`（返回体是 JSON 字符串），
   所以**不能**按 content-type 判断失效，只能看响应体 —— 这个坑已经踩过并修正。
 
@@ -295,7 +300,7 @@ gymbook-web/
 | 会话 | 采集器会话落盘复用；个人会话仅内存（空闲 8h / 最长 30d） | 降低 CAS 登录频率，同时个人凭据不落盘 |
 | 失败处理 | 失败率 > 20% 放弃本次更新 | 宁可保留旧数据，也不写入半残缺的「约满」 |
 | 视图 | Vue 3 + Vite，无 UI 框架，手写 CSS | 包体积小（gzip 后约 30KB），部署零配置 |
-| 路由 | 单服务进程，本地目录持久化 | 部署简单；多实例会破坏限流与会话/操作记录一致性 |
+| 路由 | 单服务进程，本地目录持久化 | 部署简单；多实例会破坏会话/操作记录一致性 |
 
 ## 注意事项
 

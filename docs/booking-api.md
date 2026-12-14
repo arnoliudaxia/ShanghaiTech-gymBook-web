@@ -75,16 +75,14 @@ POST /workflow/request/RequestOperation.jsp
   仍可约也不能证明当前提交失败。unknown 不记成功、不移除前端场地，不建议直接重试。
 - API 的 `status` 和 `location` 保留初始 POST 的值，`finalUrl` 为最后实际取得的响应 URL。
 
-## 本地诊断与隐私
+## 隐私
 
-每次取得的完整响应正文及状态、响应头、响应 URL 保存到被 git 忽略的
-`server/data/booking-diagnostics/<时间戳-随机ID>/`；初次 POST 为 `00.*`，后续 GET 递增，
-`result.json` 保存最终 URL。不保存请求 payload 或请求 Cookie；凭证类响应头值会脱敏。
-终端只打印状态，不打印 payload、token、响应 URL 或 OA 原文。
+服务端 **不落盘任何 OA 响应正文、表单或凭据**。原先的诊断写入器（`booking-diagnostics.js`）没有生产
+调用方且会保存完整响应正文，已删除。终端只打印状态，不打印 payload、token、响应 URL 或 OA 原文。
 
-目录尝试设为 `0700`，文件 `0600`，失败不影响提交；Windows 权限取决于 ACL，不能保证 POSIX mode 生效。
-完整 OA 响应和 URL 本身仍可能含个人信息或一次性值，**只应留在受保护本机，不可上传或贴入日志**。
-尚无自动清理策略，应由使用者按需删除。写入失败时可能缺少诊断；网络失败时没有完整响应可保存。
+OA 响应和结果 URL 本身可能含个人信息或一次性值，仍通过 HTTP 返回给已登录的本人浏览器；
+**不可贴入日志或工单**。若本机还残留旧版本写下的 `server/data/booking-diagnostics/`，其中含隐藏 token，
+应直接删除。
 
 ## 限额与历史观察的限制
 
