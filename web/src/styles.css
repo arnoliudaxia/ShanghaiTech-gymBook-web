@@ -313,18 +313,27 @@ a:focus-visible {
 :root[data-theme="mist"] { --paper: var(--bg); --play: #16181a; }
 :root[data-theme="sand"] { --paper: var(--bg); --play: #16181a; }
 :root[data-theme="lilac"] { --paper: var(--bg); --play: #16181a; }
+/* 字号阶梯：全站只用这 5 档（clamp 已覆盖手机到桌面的缩放），不要再散落 px 值 */
+body {
+  --fs-1: clamp(12px, 1vw, 15px);   /* 辅助说明、标签、脚注 */
+  --fs-2: clamp(14px, 1.2vw, 19px); /* 正文、按钮、表单、图例 */
+  --fs-3: clamp(17px, 1.62vw, 27px); /* 表格单元格、小节标题 */
+  --fs-4: clamp(20px, 2.2vw, 36px); /* 区块标题、导航 */
+  --fs-5: clamp(28px, 3vw, 54px);   /* 主视觉大数字 */
+  font-size: var(--fs-2);
+}
 body { background: var(--paper); color: #090909; font-weight: 600; font-variant-numeric: tabular-nums; }
 .page-shell { max-width: 1800px; margin: auto; }
 a { color: inherit; }
 .site-header, .brand-name, nav, .sport-tools, .sport-mosaic, .sport-tile, .venue-selector summary,
 .schedule-toolbar, .legend, .ticket-title, .selection-bar h2, .site-footer { display: flex; align-items: center; }
 .site-header { position: relative; height: clamp(60px, 5vw, 90px); padding: 0 var(--pad); gap: 1.7vw; border-bottom: 2px solid; }
-.brand-name { font-size: clamp(20px, 2.18vw, 38px); margin: 0 3vw 0 0; gap: .6em; font-weight: 1000; }
+.brand-name { font-size: var(--fs-4); margin: 0 3vw 0 0; gap: .6em; font-weight: 1000; }
 .stripes { display: inline-block; width: 1.12em; height: .92em; background: repeating-linear-gradient(90deg,currentColor 0 24%,transparent 24% 38%); transform: skew(-30deg); margin: 0 .22em; }
-nav { gap: 3vw; font-size: clamp(16px, 1.58vw, 28px); font-weight: 900; }
+nav { gap: 3vw; font-size: var(--fs-3); font-weight: 900; }
 nav a { text-decoration: none; padding: .4em 0; border-bottom: .24em solid transparent; }
 nav a:first-child, nav a:hover { border-color: var(--action); }
-.sync-status { margin-left: auto; border-right: 2px solid; padding-right: 1.5vw; font-size: clamp(13px, 1.2vw, 21px); }
+.sync-status { margin-left: auto; border-right: 2px solid; padding-right: 1.5vw; font-size: var(--fs-2); }
 .site-header .account-trigger { background: transparent; color: #080808; width: auto; min-height: 44px; padding: 0; border: none; box-shadow: none; gap: 8px; }
 .site-header .account-trigger:hover { color: var(--play); }
 .site-header .account-icon { width: 36px; height: 36px; border-radius: 50%; padding: 7px; background: black; color: white; }
@@ -332,14 +341,14 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 .site-header .account-trigger.is-authenticated #account-trigger-detail { display: block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero { position: relative; isolation: isolate; min-height: min(24vw,432px); display: flex; align-items: center; border-bottom: 3px solid; }
 .hero-controls { width: 45%; padding: 1.6vw 0 1.6vw var(--pad); }
-.hero-controls h2 { display: flex; align-items: center; gap: .55em; font-size: clamp(22px,2.2vw,40px); margin: 0 0 .8em; font-weight: 1000; }
+.hero-controls h2 { display: flex; align-items: center; gap: .55em; font-size: var(--fs-4); margin: 0 0 .8em; font-weight: 1000; }
 .hero-controls .stripes { color: var(--action); }
 .sport-tools { padding: 14px var(--pad); gap: 2vw; border-bottom: 1px solid; flex-wrap: wrap; }
 .sport-tools h2, .schedule-toolbar h2, .selection-bar h2 { font-weight: 1000; margin: 0; }
-.sport-tools h2 { font-size: clamp(22px, 2.45vw, 42px); }
+.sport-tools h2 { font-size: var(--fs-4); }
 .sport-mosaic { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(6px,.8vw,14px); }
-.hero-controls .sport-tile { padding: 0; min-height: clamp(52px,4.5vw,80px); font-size: clamp(15px,1.5vw,27px); }
-.sport-tile, .venue-selector summary { justify-content: center; font-weight: 900; font-size: clamp(15px, 1.28vw, 24px); gap: .4em; padding: 0 1em; border: 2px solid; cursor: pointer; background: transparent; min-height: clamp(42px, 3.25vw, 56px); }
+.hero-controls .sport-tile { padding: 0; min-height: clamp(52px,4.5vw,80px); font-size: var(--fs-3); }
+.sport-tile, .venue-selector summary { justify-content: center; font-weight: 900; font-size: var(--fs-2); gap: .4em; padding: 0 1em; border: 2px solid; cursor: pointer; background: transparent; min-height: clamp(42px, 3.25vw, 56px); }
 .sport-tile:hover, .venue-selector summary:hover { box-shadow: 3px 3px var(--action); }
 .sport-tile[aria-pressed=true], .venue-options [aria-pressed=true] { color: white; background: black; border-color: black; }
 .sport-illustration { width: 1.55em; display: flex; flex: none; }
@@ -363,7 +372,7 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 
 .theme-bar-label {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-1);
   letter-spacing: 0.12em;
 }
 
@@ -382,7 +391,7 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
   border-radius: 999px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-1);
   line-height: 1.6;
   cursor: pointer;
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
@@ -412,17 +421,17 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 .schedule-panel { display: grid; grid-template-columns: minmax(0, 2fr) minmax(325px, 1fr); gap: 1.4vw; align-items: start; padding: 1.5vw var(--pad); }
 .schedule-toolbar, .ticket-title, .selection-bar h2, .site-footer { justify-content: space-between; }
 .schedule-toolbar { margin-bottom: 1vw; min-height: 42px; }
-.schedule-toolbar h2 { font-size: clamp(19px, 2vw, 35px); }
-.legend { gap: 1.4vw; font-size: clamp(13px, 1.25vw, 21px); }
+.schedule-toolbar h2 { font-size: var(--fs-4); }
+.legend { gap: 1.4vw; font-size: var(--fs-2); }
 .legend span::before { content: ''; display: inline-block; width: 1.15em; height: 1.15em; margin-right: .45em; vertical-align: -.16em; background: var(--play); }
 .legend span:nth-child(2)::before { background: var(--action); }
 .legend span:last-child::before { background: #ccc; }
-.schedule-grid { width: 100%; table-layout: fixed; border-collapse: collapse; font-weight: 900; text-align: center; font-size: clamp(17px, 1.55vw, 28px); }
+.schedule-grid { width: 100%; table-layout: fixed; border-collapse: collapse; font-weight: 900; text-align: center; font-size: var(--fs-3); }
 .schedule-grid th { border: 1px solid #bcbab6; height: clamp(48px, 3.8vw, 68px); line-height: 1.1; font-weight: 900; }
 .schedule-grid tr th:first-child { width: 16%; }
-.schedule-grid small { display: block; font-size: .57em; margin-top: 3px; color: #575655; }
+.schedule-grid small { display: block; font-size: var(--fs-1); margin-top: 3px; color: #575655; }
 .schedule-grid td { padding: 2px; }
-.slot { width: 100%; height: clamp(44px, calc(3.8vw - 4px), 64px); padding: 0; border: none; font-size: .93em; cursor: pointer; background: var(--play); color: white; overflow-wrap: anywhere; }
+.slot { width: 100%; height: clamp(44px, calc(3.8vw - 4px), 64px); padding: 0; border: none; font-size: var(--fs-3); cursor: pointer; background: var(--play); color: white; overflow-wrap: anywhere; }
 .slot:disabled { cursor: default; color: #565656; background: #dadada; }
 .slot.is-past { background: #e9e7e2; }
 .slot.is-error { background: transparent; border: 1px dashed #999; }
@@ -431,32 +440,31 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 .slot:not(:disabled):hover { box-shadow: inset 0 0 0 3px white; }
 .slot.is-free:not(:disabled):hover { box-shadow: inset 0 0 0 3px var(--action); }
 .selection-bar { position: sticky; top: 12px; background: #060606; color: white; padding: clamp(16px,1.5vw,28px); overflow-wrap: anywhere; scroll-margin-top: 12px; }
-.selection-bar h2 { font-size: clamp(20px,1.8vw,32px); }
+.selection-bar h2 { font-size: var(--fs-3); }
 .selection-bar .stripes { color: var(--action); }
-.ticket-title { gap: 10px; border-bottom: 2px solid #aaa; padding: 1em 0; font-size: clamp(15px,1.28vw,24px); }
-.ticket-title strong { display: block; font-size: clamp(30px,3vw,54px); line-height: 1.2; transform: skew(-10deg); margin-bottom: .2em; font-weight: 1000; }
+.ticket-title { gap: 10px; border-bottom: 2px solid #aaa; padding: 1em 0; font-size: var(--fs-2); }
+.ticket-title strong { display: block; font-size: var(--fs-5); line-height: 1.2; transform: skew(-10deg); margin-bottom: .2em; font-weight: 1000; }
 .ticket-title svg { width: 38%; flex-shrink: 0; }
-.selection-summary, .selection-empty { display: grid; gap: .45em; padding: .8em 0; font-size: clamp(18px,1.65vw,30px); border-bottom: 2px solid #aaa; }
-.selection-empty span, .selection-note { color: #ccc; font-size: 13px; line-height: 1.65; }
+.selection-summary, .selection-empty { display: grid; gap: .45em; padding: .8em 0; font-size: var(--fs-3); border-bottom: 2px solid #aaa; }
+.selection-empty span, .selection-note { color: #ccc; font-size: var(--fs-1); line-height: 1.65; }
 .court-tag { font-weight: 800; padding: 8px 12px; border: 1px solid white; background: transparent; color: white; cursor: pointer; }
 .court-tag.target, .court-tag:hover:not(:disabled) { background: var(--action); }
 .court-tag:disabled { cursor: default; border-color: #999; }
 .selection-bar .book-box { margin-top: 16px; border: none; padding: 0; background: transparent; }
 .selection-bar .book-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .selection-bar .book-row label, .selection-bar .book-tip { color: #eee; }
-.selection-bar .btn-primary { width: 100%; display: flex; align-items: center; justify-content: space-between; text-align: left; background: var(--action); border-radius: 0; font-size: clamp(18px,1.6vw,28px); font-weight: 900; }
+.selection-bar .btn-primary { width: 100%; display: flex; align-items: center; justify-content: space-between; text-align: left; background: var(--action); border-radius: 0; font-size: var(--fs-3); font-weight: 900; }
 .selection-bar .btn-primary::after { content: '⟶'; font-size: 1.5em; }
 .selection-bar .book-feedback { margin-top: 14px; border-radius: 0; }
 .notice, .empty, .data-notes, #applications, .site-footer { margin: 16px var(--pad); }
 .notice, .empty { border-left: 5px solid var(--play); padding: 14px; background: var(--surface); }
 #applications .notice { margin: 0; }
 .notice-error { border-color: var(--action); }
-.site-footer { padding: 16px 0; gap: 12px; flex-wrap: wrap; font-size: 12px; border-top: 2px solid; }
+.site-footer { padding: 16px 0; gap: 12px; flex-wrap: wrap; font-size: var(--fs-1); border-top: 2px solid; }
 @media (max-width: 800px) {
   .hero { display: block; }
   .hero-controls { width: 100%; padding: 16px var(--pad) 0; }
-  .hero-controls h2 { font-size: 19px; }
-  .hero-controls .sport-tile { min-height: 44px; font-size: clamp(13px, 3.6vw, 17px); }
+  .hero-controls .sport-tile { min-height: 44px; }
   .schedule-panel { grid-template-columns: 100%; padding-top: 12px; gap: 16px; }
   .selection-bar { position: static; }
   .ticket-title svg { max-width: 144px; }
@@ -468,18 +476,12 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 }
 @media (max-width: 560px) {
   :root { --pad: 10px; }
-  .site-header .account-trigger-title { font-size: 13px; }
+  .site-header .brand-name { font-size: var(--fs-3); }
   .site-header .account-icon { width: 26px; height: 26px; padding: 4px; }
-  .site-header .brand-name { font-size: clamp(16px,4.9vw,22px); }
-  .site-header nav { font-size: 14px; }
-  .sport-tools h2 { font-size: 18px; }
-  .venue-selector summary { padding: 0 8px; font-size: 14px; min-height: 36px; }
+  .venue-selector summary { padding: 0 8px; min-height: 36px; }
   .sport-illustration { width: 1.4em; }
-  .schedule-toolbar h2 { font-size: 16px; }
-  .legend { font-size: 11px; gap: 8px; }
-  .schedule-grid { font-size: clamp(13px,3.5vw,17px); }
+  .legend { font-size: var(--fs-1); gap: 8px; }
   .schedule-grid tr th:first-child { width: 18%; }
-  .schedule-grid small { font-size: 10px; }
   .schedule-grid th { height: 46px; }
   .schedule-grid td { padding: 1px; }
   .theme-options { flex-wrap: wrap; }
@@ -489,19 +491,19 @@ nav a:first-child, nav a:hover { border-color: var(--action); }
 .courts { display: flex; flex-wrap: wrap; gap: 8px; }
 .book-box { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .book-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(156px, 1fr)); gap: 12px 14px; }
-.book-row label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 650; line-height: 1.4; }
-.book-row input, .book-row select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.book-row label { display: grid; gap: 5px; color: var(--muted); font-size: var(--fs-1); font-weight: 650; line-height: 1.4; }
+.book-row input, .book-row select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-2); }
 .book-row input::placeholder { color: var(--faint); opacity: 1; }
 .book-row select { cursor: pointer; }
 .book-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
-.btn-primary { min-height: 42px; padding: 10px 18px; border: 1px solid var(--ink); border-radius: 10px; background: var(--ink); color: var(--surface); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.btn-primary { min-height: 42px; padding: 10px 18px; border: 1px solid var(--ink); border-radius: 10px; background: var(--ink); color: var(--surface); font: inherit; font-size: var(--fs-2); font-weight: 700; cursor: pointer; }
 .btn-primary:hover:not(:disabled) { border-color: var(--accent-soft-deep); box-shadow: inset 0 -3px var(--accent-soft); }
 .btn-primary:disabled { opacity: .55; cursor: not-allowed; }
-.book-tip { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.book-feedback { margin: 0; padding: 10px 12px; border: 1px solid var(--error-line); border-left-width: 3px; border-radius: 9px; background: var(--error-bg); color: var(--error-text); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.book-tip { color: var(--muted); font-size: var(--fs-1); line-height: 1.6; }
+.book-feedback { margin: 0; padding: 10px 12px; border: 1px solid var(--error-line); border-left-width: 3px; border-radius: 9px; background: var(--error-bg); color: var(--error-text); font-size: var(--fs-2); line-height: 1.65; overflow-wrap: anywhere; }
 .book-feedback.success { border-color: var(--available); background: var(--today-surface); color: var(--ink); }
 .book-feedback.pending { border-color: var(--line); background: var(--bg); color: var(--ink); }
-.quota-warn { margin: 0; padding: 10px 12px; border: 1px solid var(--error-line); border-left-width: 3px; border-radius: 9px; background: var(--error-bg); color: var(--error-text); font-size: 12.5px; line-height: 1.65; }
+.quota-warn { margin: 0; padding: 10px 12px; border: 1px solid var(--error-line); border-left-width: 3px; border-radius: 9px; background: var(--error-bg); color: var(--error-text); font-size: var(--fs-2); line-height: 1.65; }
 @media (max-width: 760px) { .book-actions .btn-primary { flex: 1 1 100%; } }
 @media (max-width: 560px) { .book-row { grid-template-columns: 1fr; } .book-row input[type='number'] { max-width: none; } }
 /* 换肤时只做轻柔的颜色过渡；首屏由 .theme-ready 关掉，避免加载闪烁。
