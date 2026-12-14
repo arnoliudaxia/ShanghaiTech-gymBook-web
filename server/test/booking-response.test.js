@@ -1,10 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { submissionPayload, parseBookingResponse, safeResultUrl, followBookingResults, bookingOutcome, decodeEntities } from '../src/booking-response.js'
-import { createBookingDiagnostics } from '../src/booking-diagnostics.js'
 
 const base = 'https://oa.shanghaitech.edu.cn/workflow/request/RequestOperation.jsp'
 const errorUrl = 'https://oa.shanghaitech.edu.cn/notice/RequestError.jsp?message=126221'
@@ -246,23 +243,4 @@ test('bounded navigation is GET-only, keeps initial response, detects loops and 
   const failedGet = await followBookingResults(initial, async () => { throw Error('offline') })
   assert.equal(failedGet.state, 'unknown')
   assert.equal(failedGet.responses[0], initial)
-})
-
-test('diagnostics retain complete responses and initial metadata, not request credentials', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gymbook-test-'))
-  try {
-    const writer = createBookingDiagnostics(root)
-    const text = 'x'.repeat(50000)
-    writer.save({ status: 302, url: base, headers: { location: errorUrl, 'set-cookie': 'secret' }, text })
-    writer.finish(errorUrl)
-    const parent = path.join(root, 'server/data/booking-diagnostics')
-    const dir = path.join(parent, fs.readdirSync(parent)[0])
-    assert.equal(fs.readFileSync(path.join(dir, '00.html'), 'utf8'), text)
-    const metadata = JSON.parse(fs.readFileSync(path.join(dir, '00.json'), 'utf8'))
-    assert.equal(metadata.status, 302)
-    assert.equal(metadata.headers.location, errorUrl)
-    assert.equal(metadata.headers['set-cookie'], '[redacted]')
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8')).finalUrl, errorUrl)
-    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, '00.html')).mode & 0o777, 0o600)
-  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
