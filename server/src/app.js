@@ -17,6 +17,17 @@ export function createApp({ collector, createPersonalContext, production = false
   if (!collector?.snapshot || typeof createPersonalContext !== 'function') throw new Error('collector and createPersonalContext are required')
   const app = express()
   app.disable('x-powered-by')
+  // 撤销申请是高危操作（会 DELETE 掉 OA 流程）：不允许任何第三方页面把它嵌进 iframe 诱导点击。
+  // 只声明这一条指令，不影响本站脚本、样式或接口来源；其余三项阻止 MIME 嗅探与 Referer 泄露。
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Content-Security-Policy': "frame-ancestors 'none'",
+    })
+    next()
+  })
   app.set('trust proxy', trustProxy)
   const origins = trustedOrigins({ allowedOrigins, port, production })
   // HTTPS deployments must never accidentally issue an insecure cookie in dev mode.

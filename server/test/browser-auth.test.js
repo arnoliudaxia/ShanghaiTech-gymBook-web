@@ -276,6 +276,25 @@ test('bounded tombstone pressure fails closed and never leaves an unfenceable au
   assert.equal((await f.request('/api/auth/session', { cookie: branch.cookie })).body.authenticated, false)
 })
 
+test('every response carries clickjacking, sniffing and referrer headers', async t => {
+  const f = await fixture(t)
+  // 撤销申请会删掉 OA 流程：任何页面都不得把本站嵌进 iframe 诱导点击。
+  for (const path of ['/api/health', '/api/availability', '/api/schedule', '/api/auth/session', '/api/booking/quota', '/api/nope']) {
+    const r = await f.request(path)
+    assert.equal(r.headers.get('x-frame-options'), 'DENY', `${path} must refuse framing`)
+    assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'")
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+    assert.equal(r.headers.get('x-powered-by'), null)
+  }
+  // 失败路径同样要带头，否则错误页仍可被嵌套。
+  const logged = await f.login(await f.session(), 'A')
+  const rejected = await f.request('/api/auth/logout', { method: 'POST', body: {} })
+  assert.equal(rejected.status, 403)
+  assert.equal(rejected.headers.get('x-frame-options'), 'DENY')
+  assert.equal((await f.request('/api/booking/quota', { cookie: logged.cookie })).headers.get('x-frame-options'), 'DENY')
+})
+
 test('public DTO preserves five venue categories, counts, placeholders and timestamps', () => {
   const names = ['羽毛球场', '乒乓球场', '网球场', '匹克球场', '排球场']
   const dto = availabilityDto({ status: 'ready', startedAt: 1234, finishedAt: '2026-11-05T00:00:00.000Z', data: { dates: ['2026-11-05'], slots: ['11:00-12:00'], skipped: ['游泳馆'], venues: [...names.map((name, i) => ({ id: i, name, cat: String(i), isParent: true, children: i + 1, availability: { '2026-11-05': { '11:00-12:00': ['一号场地'] } }, raw: 'secret' })), { id: 'placeholder', name: '整体场馆', uncollected: true, isParent: false, children: 0 }] } })
