@@ -4,7 +4,7 @@ import { fetchSnapshot } from './api'
 import { auth, startAuthSync } from './auth'
 import AccountPanel from './components/AccountPanel.vue'
 import { nowInShanghai } from './time'
-import { allVenues, groupVenues, isVisibleVenueName } from './sports'
+import { allVenues, groupVenues, isSupportedVenueName } from './sports'
 import SportExplorer from './components/SportExplorer.vue'
 import SportHero from './components/SportHero.vue'
 import ThemePicker from './components/ThemePicker.vue'
@@ -25,7 +25,7 @@ let disposed = false
 let stopAuth
 const data = computed(() => snap.value.data)
 const venues = computed(() => allVenues(data.value))
-const skipped = computed(() => (data.value?.skipped ?? []).filter(isVisibleVenueName))
+const skipped = computed(() => (data.value?.skipped ?? []).filter(isSupportedVenueName))
 const missing = computed(() => {
   const count = Number(data.value?.missing ?? 0)
   return Number.isFinite(count) && count > 0 ? count : 0
@@ -102,7 +102,7 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
         </section>
         <div class="sport-tools">
           <h2>场地时刻表</h2>
-          <VenueSelector :group="group" :selected="current.id" @select="selected = $event" />
+          <VenueSelector v-if="group.venues.length > 1" :group="group" :selected="current.id" @select="selected = $event" />
         </div>
         <VenueGrid :key="auth.generation" :venue="current" :dates="data.dates" :slots="data.slots" :now="now" :quota-version="quotaVersion" @booking-confirmed="bookingConfirmed" />
       </template>

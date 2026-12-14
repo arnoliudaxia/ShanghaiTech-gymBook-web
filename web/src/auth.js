@@ -108,9 +108,14 @@ async function changeSession(path, payload) {
     if (!response.ok || !body.ok) {
       // 只展示本站 API 明确提供的公开说明，不暴露网络异常或代理响应详情。
       const publicMessage = body?.ok === false && typeof body.message === 'string' ? body.message.trim() : ''
-      const error = new Error(publicMessage || '账号操作失败，请检查后重试')
+      const codeMessage = {
+        LOGIN_LIMITED: '登录过于频繁，请五分钟后重试',
+        CAPTCHA_REQUIRED: '统一认证要求验证码，请先手动完成登录后再试。',
+      }[body?.code] || ''
+      const effectiveMessage = publicMessage || codeMessage
+      const error = new Error(effectiveMessage || '账号操作失败，请检查后重试')
       error.code = body?.code || ''
-      error.publicMessage = publicMessage
+      error.publicMessage = effectiveMessage
       throw error
     }
     apply(body)

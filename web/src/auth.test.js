@@ -135,6 +135,15 @@ test('login failure exposes the server error message and no captcha code', async
   assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
 })
 
+test('login rate limiting keeps its specific message even when the response omits message', async t => {
+  const f = await fixture(t)
+  await f.refreshSession()
+  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'LOGIN_LIMITED' }, 429))
+  await assert.rejects(f.login('A', 'wrong'), error => error.code === 'LOGIN_LIMITED' && error.publicMessage === '登录过于频繁，请五分钟后重试')
+  assert.equal(f.auth.error, '登录过于频繁，请五分钟后重试')
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
+})
+
 for (const kind of ['resolve', 'reject']) test(`account switch rejects late business ${kind}, including same account new version`, async t => {
   const f = await fixture(t)
   f.cookie(session('A', 'a1'))
