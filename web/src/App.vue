@@ -84,6 +84,7 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
     </header>
     <main id="main-content" tabindex="-1">
       <p v-if="auth.error" class="notice notice-error" role="alert">{{ auth.error }}</p>
+      <p v-if="auth.mutationWarning" class="notice notice-error" role="alert">{{ auth.mutationWarning }}</p>
       <div v-if="networkError || snap.status === 'error'" class="notice notice-error" role="alert">
         {{ networkError || `采集失败：${snap.error || '未知错误'}` }}<span v-if="data"> 当前保留上次快照，请留意更新时间。</span>
       </div>

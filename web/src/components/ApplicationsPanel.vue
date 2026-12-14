@@ -154,7 +154,6 @@ function markUnknown(application, message) {
     </div>
     <div v-if="open" id="applications-content" :aria-busy="loading || cancelling">
       <div class="application-toolbar">
-        <p class="hint">仅列出当前账号待审核的场馆申请，不刷新场馆空闲数据。</p>
         <button ref="refreshButton" class="btn" type="button" :disabled="loading || cancelling || !!selected" @click="loadApplications">{{ loading ? '读取中…' : '刷新申请列表' }}</button>
       </div>
       <p v-if="feedback" class="application-notice" :class="feedback.kind" role="status">{{ feedback.text }}</p>

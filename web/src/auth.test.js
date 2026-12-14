@@ -310,6 +310,59 @@ test('server-side rejection still clears identity so a truly dead session is nev
   assert.match(f.auth.error, /重新检查或登录/)
 })
 
+test('a discarded in-flight write warns that OA may already have it, a read does not', async t => {
+  const f = await fixture(t)
+  f.cookie(session('2024134022', 'v1'))
+  await f.refreshSession()
+  assert.equal(f.auth.mutationWarning, '')
+
+  // 写操作已发出，随后身份变化让结果被丢弃：必须留下「去 OA 核实」的警告，
+  // 因为 OA 那边可能已经受理，而界面再也不会告诉用户结果。
+  const booking = deferred()
+  f.handle(url => url.endsWith('/session') ? response(session('2024134022', 'v1')) : booking.promise)
+  const inFlight = f.api.submitBooking({ date: '2026-12-16', slot: 1 })
+  await new Promise(resolve => setImmediate(resolve))
+  f.handle(() => response(session('2024134022', 'v2')))
+  await f.refreshSession()
+  booking.resolve(response({ ok: true, state: 'ok', requestId: '9527' }, 200, 'v1'))
+  await assert.rejects(inFlight, { name: 'StaleIdentityError' })
+  assert.match(f.auth.mutationWarning, /请到 OA「我的请求」核实/)
+  assert.match(f.auth.mutationWarning, /请勿直接重复提交/)
+
+  // 下一次写操作拿到确定结果后，旧警告必须消失。
+  f.handle(url => url.endsWith('/session') ? response(session('2024134022', 'v2')) : response({ ok: true, state: 'ok', requestId: '9528' }, 200, 'v2'))
+  await f.api.submitBooking({ date: '2026-12-16', slot: 2 })
+  assert.equal(f.auth.mutationWarning, '')
+
+  // 只读请求被丢弃不算「结果未知的写操作」。
+  const reads = deferred()
+  f.handle(url => url.endsWith('/session') ? response(session('2024134022', 'v2')) : reads.promise)
+  const read = f.api.fetchApplications()
+  await new Promise(resolve => setImmediate(resolve))
+  f.handle(() => response(session('2024134022', 'v3')))
+  await f.refreshSession()
+  reads.resolve(response({ ok: true, applications: [] }, 200, 'v2'))
+  await assert.rejects(read, { name: 'StaleIdentityError' })
+  assert.equal(f.auth.mutationWarning, '', 'GET 被丢弃不得冒充写操作告警')
+
+  // 显式登出是新的用户动作，旧提示随之作废。
+  f.handle(url => url.endsWith('/logout') ? response(session(null, 'v4')) : response(session('2024134022', 'v3')))
+  await f.refreshSession()
+  // 制造一次「已发出但结果被丢弃」的写操作警告。
+  const stuck = deferred()
+  f.handle(url => url.endsWith('/session') ? response(session('2024134022', 'v3')) : stuck.promise)
+  const failed = f.api.submitBooking({ date: '2026-12-16', slot: 3 })
+  await new Promise(resolve => setImmediate(resolve))
+  f.handle(() => response(session('2024134022', 'v4')))
+  await f.refreshSession()
+  stuck.resolve(response({ ok: true, state: 'ok' }, 200, 'v3'))
+  await assert.rejects(failed, { name: 'StaleIdentityError' })
+  assert.notEqual(f.auth.mutationWarning, '')
+  f.handle(url => url.endsWith('/logout') ? response(session(null, 'v5')) : response(session('2024134022', 'v4')))
+  await f.logout()
+  assert.equal(f.auth.mutationWarning, '', '显式登出后不再保留旧的操作告警')
+})
+
 test('malformed upstream 401 with missing version still clears identity, even if status refresh fails', async t => {
   const f = await fixture(t)
   f.cookie(session('Alice', 'alice1'))
@@ -502,4 +555,29 @@ test('guest grid keeps public court details but disables personal booking; conta
   assert.match(account, /autocomplete="username"/)
   assert.match(account, /autocomplete="current-password"/)
   assert.match(account, /const request = login[\s\S]*?clearPassword\(\)/)
+})
+
+test('not-yet-open dates render every slot disabled, even when the court tree reports free courts', async () => {
+  const path = './components/VenueGrid.vue'
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+  const { descriptor } = parse(source)
+  let code = compileScript(descriptor, { id: 'locked-test', inlineTemplate: true }).content
+  code = code.replace(/from (['"])([^'"]+)\1/g, (_, quote, spec) => `from ${JSON.stringify(spec === 'vue' ? import.meta.resolve('vue') : new URL(/\.(js|mjs)$/.test(spec) ? spec : `${spec}.js`, new URL(path, import.meta.url)).href)}`)
+  const { default: Grid } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+  // 01:00 时「后天」尚未开放（12:00 之后才放号），但快照里三个日期都报告有 1 片空闲场地。
+  const dates = ['2026-11-06', '2026-11-07', '2026-11-08']
+  const free = { '11:00-12:00': ['一号场地'] }
+  const html = await renderToString(createSSRApp(Grid, {
+    venue: { id: '63_6', name: '室内羽毛球场', availability: Object.fromEntries(dates.map(date => [date, { ...free }])) },
+    dates, slots: ['11:00-12:00'], now: { date: '2026-11-06', hm: '01:00' },
+  }))
+  const cells = html.split('<td>').slice(1).map(cell => cell.split('</td>')[0])
+  assert.equal(cells.length, 3)
+  assert.doesNotMatch(cells[0], /disabled/, '今天可预约，必须可点')
+  assert.doesNotMatch(cells[1], /disabled/, '明天可预约，必须可点')
+  assert.match(cells[2], /disabled/, '未开放日期必须不可点击')
+  assert.match(cells[2], /未开放/)
+  assert.match(cells[0], /1 场可约/)
+  // 业务层不能只依赖按钮 disabled：pick() 自己也要拦住未开放日期。
+  assert.match(source, /if \(!datePolicy\(date\)\.allowed \|\| state\(date, slot\)\.kind !== 'free'\)/)
 })

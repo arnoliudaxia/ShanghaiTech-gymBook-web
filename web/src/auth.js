@@ -1,6 +1,6 @@
 import { reactive, readonly } from 'vue'
 
-const state = reactive({ ready: false, authenticated: false, user: null, sessionVersion: '', generation: 0, busy: false, error: '' })
+const state = reactive({ ready: false, authenticated: false, user: null, sessionVersion: '', generation: 0, busy: false, error: '', mutationWarning: '' })
 export const auth = readonly(state)
 let csrfToken = ''
 let revision = 0
@@ -88,6 +88,16 @@ export function refreshSession() {
   task.finally(() => { if (pendingRefresh === task) pendingRefresh = null }).catch(() => {})
   return task
 }
+/**
+ * 已发出、但本页再也拿不到结果的高危操作（提交/撤销）提示。
+ * 它必须放在应用级状态里：身份一变 VenueGrid / ApplicationsPanel 会被 :key 卸载重挂，
+ * 组件内的 feedback 会随旧实例一起消失；而 apply() 又会清掉 state.error，
+ * 所以只有这个字段能在重挂后仍然把「去 OA 核实」这句话留在页面上。
+ */
+export function warnUnconfirmedMutation() {
+  state.mutationWarning = '上一次提交或撤销可能已经到达 OA，但本页无法确认结果。请到 OA「我的请求」核实，请勿直接重复提交。'
+}
+export function clearMutationWarning() { state.mutationWarning = '' }
 function notify() { channel?.postMessage('identity-changed') }
 export function expireSession(generation) {
   assertIdentity(generation)
@@ -145,6 +155,8 @@ async function changeSession(path, payload) {
       throw error
     }
     apply(body)
+    // 新的登录/登出是用户明确的新动作，旧的操作提示不再适用。
+    clearMutationWarning()
   } catch (error) {
     if (ticket === revision) {
       clearIdentity()
