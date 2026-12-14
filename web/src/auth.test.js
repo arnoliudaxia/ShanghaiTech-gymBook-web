@@ -257,6 +257,59 @@ for (const scenario of ['server-409', 'wrong-header', 'missing-header', 'code-wi
   })
 }
 
+test('network blip during heartbeat keeps the login and never invalidates an in-flight submit', async t => {
+  const f = await fixture(t)
+  f.cookie(session('2024134022', 'v1'))
+  await f.refreshSession()
+  const generation = f.identityGeneration()
+  assert.equal(f.auth.user.account, '2024134022')
+
+  // 服务端根本没回答（断网）：身份只是「未知」，不能当成未登录。
+  f.handle(() => { throw new TypeError('Failed to fetch') })
+  await assert.rejects(f.refreshSession())
+  assert.equal(f.auth.authenticated, true, '一次网络抖动不得踢出登录态')
+  assert.equal(f.auth.user.account, '2024134022')
+  assert.equal(f.auth.sessionVersion, 'v1')
+  assert.equal(f.identityGeneration(), generation, 'generation 不得前进')
+  assert.match(f.auth.error, /登录状态已保留/)
+
+  // 提交已在途中时发生抖动：预检已通过、业务请求已发出，OA 如实返回成功，
+  // 结果必须被采纳而不是被判为身份过期。
+  const booking = deferred()
+  f.handle(url => url.endsWith('/session')
+    ? response(session('2024134022', 'v1'))
+    : booking.promise)
+  const inFlight = f.api.submitBooking({ date: '2026-12-16', slot: 1 })
+  await new Promise(resolve => setImmediate(resolve))
+  // 此刻业务请求已挂起；心跳撞上一次断网。
+  f.handle(() => { throw new TypeError('Failed to fetch') })
+  await assert.rejects(f.refreshSession())
+  booking.resolve(response({ ok: true, state: 'ok', requestId: '9527' }, 200, 'v1'))
+  assert.equal((await inFlight).state, 'ok', '抖动不得丢弃已经发出的预约结果')
+  assert.equal(f.identityGeneration(), generation)
+
+  // 网络恢复：身份原样保留，错误提示自动清除。
+  f.handle(() => response(session('2024134022', 'v1')))
+  await f.refreshSession()
+  assert.equal(f.auth.authenticated, true)
+  assert.equal(f.auth.error, '')
+})
+
+test('server-side rejection still clears identity so a truly dead session is never kept', async t => {
+  const f = await fixture(t)
+  f.cookie(session('2024134022', 'v1'))
+  await f.refreshSession()
+  const generation = f.identityGeneration()
+  // 服务端明确回答「没有这个会话」：必须 fail closed。
+  f.handle(() => response({ ok: false, code: 'AUTH_REQUIRED' }, 401))
+  await assert.rejects(f.refreshSession())
+  assert.equal(f.auth.authenticated, false)
+  assert.equal(f.auth.user, null)
+  assert.equal(f.csrf(), '')
+  assert.ok(f.identityGeneration() > generation, '服务端否定身份时必须推进 generation')
+  assert.match(f.auth.error, /重新检查或登录/)
+})
+
 test('malformed upstream 401 with missing version still clears identity, even if status refresh fails', async t => {
   const f = await fixture(t)
   f.cookie(session('Alice', 'alice1'))

@@ -33,10 +33,29 @@ function apply(body) {
   csrfToken = body.csrfToken
   state.ready = true
 }
+/**
+ * 读取账号状态。这里区分两类失败，因为它们的含义完全不同：
+ * transport —— 服务端根本没给出答案（断网、超时、5xx、响应不是 JSON、请求被来源校验拦下），
+ *              身份处于「未知」，不能据此判定未登录。
+ * 其余        —— 服务端明确回答了「这个会话不存在」，可以据此清理身份。
+ * 两者的区别决定了调用方是否允许推进 generation（详见 refreshSession）。
+ */
 async function statusRequest() {
-  const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
-  const body = await response.json()
-  if (!response.ok || !body.ok) throw new Error(body.message || '无法读取账号状态')
+  let response
+  try {
+    response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
+  } catch (cause) {
+    throw Object.assign(new Error('无法读取账号状态'), { transport: true, cause })
+  }
+  let body
+  try { body = await response.json() } catch (cause) {
+    // 代理或网关返回了 HTML 之类的非 JSON 响应，等价于上游答不上来。
+    throw Object.assign(new Error('账号服务响应无效'), { transport: true, cause })
+  }
+  // 5xx 没有评判会话；ORIGIN_REJECTED 是来源校验失败，也没有评判会话。
+  if (response.status >= 500 || body?.code === 'ORIGIN_REJECTED')
+    throw Object.assign(new Error(body?.message || '账号服务暂不可用'), { transport: true })
+  if (!response.ok || !body.ok) throw new Error(body?.message || '无法读取账号状态')
   return body
 }
 export function refreshSession() {
@@ -51,9 +70,16 @@ export function refreshSession() {
       state.error = ''
     } catch (error) {
       if (ticket === revision && !isStaleIdentity(error)) {
-        clearIdentity()
         state.ready = true
-        state.error = '无法确认账号状态，请重新检查或登录。'
+        if (error.transport) {
+          // 服务端没有回答：保留上一次已知身份，绝不让 generation 前进。
+          // 若会话真的失效，任何一个个人请求都会拿到 401 AUTH_REQUIRED 并走 expireSession，
+          // 因此这里不清身份不会漏掉真正的登出。
+          state.error = '暂时无法连接账号服务，登录状态已保留，稍后会自动重试。'
+        } else {
+          clearIdentity()
+          state.error = '无法确认账号状态，请重新检查或登录。'
+        }
       }
       throw error
     }
