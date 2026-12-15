@@ -9,6 +9,7 @@ RUN npm --prefix web run build
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
+ENV TZ=Asia/Shanghai
 COPY server/package.json server/package-lock.json ./server/
 RUN npm --prefix server ci --omit=dev
 COPY server/src/ ./server/src/
