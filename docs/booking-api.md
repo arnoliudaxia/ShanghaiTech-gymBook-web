@@ -66,14 +66,13 @@ POST /workflow/request/RequestOperation.jsp
 ## 受限结果页导航与判定
 
 - POST 只发送一次，绝不自动重发，也不把 `RequestOperation.jsp` 当 GET 跟随。
-- 最多跟随 3 次 GET，只允许同源 HTTPS 的已检查只读结果路径 `/notice/RequestError.jsp`。
-  未经确认的其他结果路径也不猜测跟随。
+- 最多跟随 3 次 GET，只允许同源 HTTPS、精确路径与参数白名单内的只读结果页：`/notice/RequestError.jsp`、`ViewRequest.jsp`、`ViewRequestIframe.jsp`、`ManageRequestNoForm.jsp`、`ManageRequestNoFormIframe.jsp`，以及参数形状受严格约束的 `WorkflowDirection.jsp`。
   其他路径、跨域、带用户名密码、循环及任意 URL 均停止；不执行页面脚本或通知管理员等操作。
 - 明确失败提示优先显示；仅明确的提交/预约成功文本认定 `ok`。
 - 空白响应、未支持的动态导航、无法识别的提示均为 `unknown`。
-- `verifyBooking` 的 `gone` / `still-free` / `unknown` 只作补充信息：消失可能是他人预约，
-  仍可约也不能证明当前提交失败。unknown 不记成功、不移除前端场地，不建议直接重试。
-- API 的 `status` 和 `location` 保留初始 POST 的值，`finalUrl` 为最后实际取得的响应 URL。
+- 场地树消失可能是他人预约，仍可约也不能证明当前提交失败，因此当前提交结果不以场地树作为证据。
+  未核实的结果不记成功、不移除前端场地，也不建议直接重试。
+- 内部提交结果的 `status` / `location` 保留初始 POST 的值，`finalUrl` 为最后实际取得的响应 URL；HTTP 响应只暴露经过筛选的状态、消息、核验标记和合法数字 `requestId`，不返回结果 URL。
 
 ## 隐私
 
@@ -87,9 +86,7 @@ OA 响应和结果 URL 本身可能含个人信息或一次性值，仍通过 HT
 ## 限额与历史观察的限制
 
 OA 曾显示“每个人每天只能成功预约1次室内网球场……无法预约”。
-本地 `bookings.json` 限额保护是既有 workaround，本次没有扩展，也不依赖它推断 OA 的错误。
-它不是 OA 实时限额查询，旧记录还可能来自过去不充分的树复核判断。
-表单内嵌 `field85914`/SQL 标记不能当可靠预检。
+本地限额提示来自当前账号的 `server/data/accounts/<账号派生哈希>/records.json`，不是 OA 实时限额查询，也不依赖它推断 OA 的错误。只有明确核验成功的申请才计入；确认删除的记录仅从本地限额提示中排除，不代表 OA 已释放限额。表单内嵌 `field85914`/SQL 标记不能当可靠预检。
 
 旧记录中有树消失、清理草稿后恢复、浏览器工作流初始错误等观察；
 这些不证明申请确已成功，也不证明所有错误都由遗留草稿引起。不要根据旧文档直接删除申请单或反复提交。
@@ -105,7 +102,7 @@ OA 曾显示“每个人每天只能成功预约1次室内网球场……无法�
 
 前端继续展示未来日期的树接口空闲数据，但标注「尚未开放」，不能点选场地或提交；解释具体开放日的上海时间中午 12:00 **之后**（12:00 整尚未开放）。时刻表区分「空闲」与「可预约」，只统计已开放日期。现有每秒时钟驱动开放状态更新，不需重新采集。前端仍排除已开始的时段。
 
-后端 `buildPayload` 校验日期；`prepareBooking` 在认证/获取新表单 **之前**执行它，prepare/submit API 和 CLI 均受约束。submit API 先校验请求日期，`submitBooking` 还独立校验最终 payload 的 `field31901`，并在认证后、唯一一次 POST 前重新校验，不能以 caller metadata、旧 prepare 或 `force` 绕过日期窗口。本地校验失败返回 HTTP 400 / `state: rejected`（submit），不表示已经向 OA 提交。离线测试不会请求 OA。
+后端 `buildPayload` 校验日期；`prepareBooking` 在认证/获取新表单 **之前**执行它，prepare/submit API 均受约束。submit API 先校验请求日期，`submitBooking` 还独立校验最终 payload 的 `field31901`，并在认证后、唯一一次 POST 前重新校验，不能以 caller metadata、旧 prepare 或 `force` 绕过日期窗口。本地校验失败返回 HTTP 400 / `state: rejected`（submit），不表示已经向 OA 提交。离线测试不会请求 OA。
 
 树接口返回未来日期的空场地并不能证明该日期可提交。该规则来自 OA 客户端代码；本地强制执行不是对 OA 后台实现的独立验证，也不保证开放日期一定能约到。
 
@@ -162,5 +159,5 @@ function doRetract(obj) {
 - 修正 `src` 后的实际提交响应、审批状态、冲突和限额页面形态仍需经授权的独立验证。
 - 结果页若使用动态 JS、外部脚本、未列入白名单的路径或未知文案，仍返回 unknown。
 - 防重 token 的服务端校验、后续审批节点及完整取消 / 释放接口尚未确认；上述强制收回入口仅有页面代码与后续状态证据。原生删除已确认，但该场地仍不可用，完整释放机制待分析。
-- 提交无幂等保证；人工重复点击/CLI 重跑也可能产生重复申请，应先到 OA「我的请求」核实。
+- 提交无幂等保证；人工重复点击也可能产生重复申请，应先到 OA「我的请求」核实。预约与撤销没有命令行入口。
 - 自动化须遵守学校规定；本次没有执行任何真实预约。

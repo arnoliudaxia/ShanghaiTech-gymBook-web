@@ -1,0 +1,8 @@
+# Git 索引与跨平台工作区统一使用 LF；二进制资源不做文本转换。
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary

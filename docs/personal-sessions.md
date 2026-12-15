@@ -36,8 +36,8 @@
 
 ## 开发期自动登录
 
-- 仅在 `NODE_ENV` 非 `production` 且显式设置 `GYMBOOK_DEV_AUTO_LOGIN=1` 时启用；生产环境即使打开开关，`POST /api/auth/dev-login` 也返回 404 且不发放 Cookie。
-- 页面加载时若未登录，前端会发送空请求体到 `/api/auth/dev-login`；服务端用进程环境变量中的 `MYUSERNAME` / `PASSWORD` 调用与手动登录相同的 `attemptLogin` 流程，CSRF、可信 Origin、会话轮换与审计全部照常生效，审计结果记为 `dev_auto`。
+- 仅在 `NODE_ENV` 非 `production` 且显式设置 `GYMBOOK_DEV_AUTO_LOGIN=1` 时启用；生产环境即使打开开关，直接请求 `POST /api/auth/dev-login` 也只会得到 404 且不发放 Cookie。生产前端构建不会发起这个请求。
+- Vite 开发页面加载时若未登录，前端会发送空请求体到 `/api/auth/dev-login`；服务端用进程环境变量中的 `MYUSERNAME` / `PASSWORD` 调用与手动登录相同的 `attemptLogin` 流程，CSRF、可信 Origin、会话轮换与审计全部照常生效，审计结果记为 `dev_auto`。首次状态检查复用 `startAuthSync()` 的同一个刷新 Promise，不会重复请求 `/api/auth/session`。
 - 账号密码只存在于服务端环境变量，前端不接触也不存储；手动登出后当前页面不会自动重新登录，刷新页面才会再次触发。
 
 ## 不可重复操作
@@ -63,6 +63,7 @@
 - 写接口必须携带与当前浏览器会话绑定的 `X-CSRF-Token` 和 JSON 请求体；所有个人接口还需携带 `X-Session-Version`，防止跨标签页切换身份时读取另一账号数据。没有有效个人登录的个人接口返回 `401` / `AUTH_REQUIRED`。
 - 本站不对登录做频率限制（频率由上游统一认证的验证码/锁定策略控制）；同一会话同时只允许一个登录请求在途。遇到验证码或锁定，应在学校统一认证页面处理，不要循环尝试密码。
 - 当前部署以**单服务进程、本地持久目录**为边界。不要让多个实例同时写同一操作记录目录；多实例需要共享事务存储和分布式互斥。
+- Docker/Railway 的启动命令统一为 `node server/src/index.js`，镜像设置 `TZ=Asia/Shanghai`，使带小时或星期限制的 cron 规则按上海时间触发。
 - `server/data/` 仍是私有运行数据，不能发布或纳入版本控制；即便没有个人密码，预约记录、账号派生标识和操作日志也具有敏感性。
 - 公共查询仍然对可连接服务的访客开放。个人会话鉴权不等于整个站点只允许指定访客；如需限制查询访问，应再配置网络或网关访问控制。
 
