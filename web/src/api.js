@@ -16,7 +16,7 @@ async function personalRequest(url, body) {
   try {
     await refreshSession()
     assertIdentity(generation)
-    if (!auth.authenticated) throw new Error('请先在账号设置中登录个人账号')
+    if (!auth.authenticated) throw new Error('请先登录个人账号')
     // 预检和业务请求之间 cookie 仍可能被其他标签页切换，必须绑定服务端版本。
     const sessionVersion = auth.sessionVersion
     const rejectIdentity = () => {

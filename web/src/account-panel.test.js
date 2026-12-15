@@ -265,15 +265,15 @@ test('next submission clears captcha guidance and shows the current public login
   f.handle(rejectCaptcha)
   await f.submit()
   assert.equal(f.state().captchaRequired, true)
-  const publicMessage = '登录过于频繁，请五分钟后重试'
+  const publicMessage = '登录失败，请检查账号密码或稍后重试'
   f.handle(async () => {
     f.auth.error = '' // 即使后台状态刷新已清空全局提示，本次错误仍应展示。
-    throw Object.assign(new Error('internal details'), { code: 'LOGIN_LIMITED', publicMessage })
+    throw Object.assign(new Error('internal details'), { code: 'LOGIN_FAILED', publicMessage })
   })
   await f.submit('A', 'wrong')
   assert.equal(f.state().captchaRequired, false)
   assert.doesNotMatch(f.html(), /account-captcha|internal details/)
-  assert.match(f.html(), /role="alert">登录过于频繁，请五分钟后重试/)
+  assert.match(f.html(), /role="alert">登录失败，请检查账号密码或稍后重试/)
   assert.deepEqual(f.requests, [['A', 'secret-password'], ['A', 'wrong']])
 })
 

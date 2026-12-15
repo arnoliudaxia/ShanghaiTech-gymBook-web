@@ -68,6 +68,7 @@ export function refreshSession() {
       if (ticket !== revision) throw new StaleIdentityError()
       apply(body)
       state.error = ''
+      return body
     } catch (error) {
       if (ticket === revision && !isStaleIdentity(error)) {
         state.ready = true
@@ -145,7 +146,6 @@ async function changeSession(path, payload) {
       // 只展示本站 API 明确提供的公开说明，不暴露网络异常或代理响应详情。
       const publicMessage = body?.ok === false && typeof body.message === 'string' ? body.message.trim() : ''
       const codeMessage = {
-        LOGIN_LIMITED: '登录过于频繁，请五分钟后重试',
         CAPTCHA_REQUIRED: '统一认证要求验证码，请先手动完成登录后再试。',
       }[body?.code] || ''
       const effectiveMessage = publicMessage || codeMessage
@@ -182,7 +182,8 @@ export async function devAutoLogin() {
   if (state.busy || state.authenticated) return null
   const ticket = revision
   try {
-    const pre = await statusRequest()
+    // 复用 startAuthSync 已在执行的刷新，避免启动时重复请求 /api/auth/session。
+    const pre = await refreshSession()
     if (ticket !== revision) return null
     if (pre.authenticated) { apply(pre); return pre }
     const response = await fetch('/api/auth/dev-login', {
@@ -230,8 +231,8 @@ export function startAuthSync() {
     try { window.localStorage.removeItem('gymbook.booking.form') } catch {}
   }
   refresh()
-  // 开发期自动登录：服务端未开启时立即 404，生产行为不变。
-  void devAutoLogin()
+  // 仅 Vite 开发构建尝试开发登录；生产构建不会发出必为 404 的请求。
+  if (import.meta.env?.DEV) void devAutoLogin()
   stopSync = () => {
     if (typeof window !== 'undefined') window.removeEventListener('focus', refresh)
     clearInterval(heartbeat)

@@ -135,12 +135,12 @@ test('login failure exposes the server error message and no captcha code', async
   assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
 })
 
-test('login rate limiting keeps its specific message even when the response omits message', async t => {
+test('an unknown login code without a public message falls back to generic advice', async t => {
   const f = await fixture(t)
   await f.refreshSession()
-  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'LOGIN_LIMITED' }, 429))
-  await assert.rejects(f.login('A', 'wrong'), error => error.code === 'LOGIN_LIMITED' && error.publicMessage === '登录过于频繁，请五分钟后重试')
-  assert.equal(f.auth.error, '登录过于频繁，请五分钟后重试')
+  f.handle(url => url.endsWith('/session') ? response(session()) : response({ ok: false, code: 'UNKNOWN_CODE' }, 429))
+  await assert.rejects(f.login('A', 'wrong'), error => error.code === 'UNKNOWN_CODE' && error.publicMessage === '')
+  assert.equal(f.auth.error, '账号操作失败，请检查账号、网络或服务状态后重试。')
   assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
 })
 
@@ -474,6 +474,8 @@ test('a visible page heartbeats the session so reading the timetable does not ex
   assert.equal(beat.ms, 10 * 60_000, 'interval must be well under the server idle window')
   // 等 startAuthSync 触发的首次 refresh 落定，否则 state.busy 会让心跳提前返回。
   await f.refreshSession()
+  assert.equal(f.calls.filter(call => String(call.url).endsWith('/session')).length, 1, 'bootstrap shares one session request')
+  assert.equal(f.calls.filter(call => String(call.url).endsWith('/dev-login')).length, 0, 'non-development builds never call dev-login')
   // 可见时心跳会真的打 session 接口。
   let calls = 0
   f.handle(() => { calls++; return response(session('A', 'v1')) })
