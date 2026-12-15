@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 /**
  * 稳定且不可逆的账号指纹：用于在日志里区分不同账号，且无法还原明文。
- * 与限流桶同样做 trim + NFKC + 小写归一化，保证同一个账号始终得到同一个指纹。
+ * 做 trim + NFKC + 小写归一化，保证同一个账号始终得到同一个指纹。
  */
 export function accountFingerprint(username) {
   if (typeof username !== 'string') return ''

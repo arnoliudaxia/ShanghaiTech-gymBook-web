@@ -96,7 +96,7 @@ export function createApp({ collector, createPersonalContext, production = false
       if (known.used && !body.force) return res.status(409).json({ ok: false, state: 'quota-used', message: `今天已经约过${body.venue}，每个场馆类型每天只能成功预约 1 次`, quota: known })
       const plan = await b.prepareBooking(body)
       sessions.assertActive(req.browserSession)
-      const result = await b.submitBooking(plan.payload, { venueId: body.venueId, cat: plan.overrides.field32340, date: plan.overrides.field31901, slot: plan.overrides.field31902, siteName: body.siteName })
+      const result = await b.submitBooking(plan.payload)
       // An already-sent mutation must still be recorded even if logout raced its response.
       if (result.state === 'ok' && result.ok) await b.recordBooking({ requestId: result.requestId, venueType: plan.overrides.field32340, venue: body.venue, date: plan.overrides.field31901, slot: plan.overrides.field31902, slotLabel: body.slotLabel, siteName: body.siteName, siteId: plan.overrides.field31883 })
       sessions.assertActive(req.browserSession)

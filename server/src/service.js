@@ -3,7 +3,7 @@
  *
  * 触发来源只有两种：
  *   - cron 规则文件（server/src/scheduler.js 按 cron.txt 定时调用）
- *   - 手动调用（POST /api/refresh 或 CLI server/src/refresh.js）
+ *   - CLI 一次性采集（server/src/refresh.js；网页不提供手动刷新接口）
  * 前端不再触发采集，只读取快照。
  */
 import './env.js'
@@ -13,10 +13,15 @@ import { ROOT } from './env.js'
 import { AuthLostError, TreeClient, loginOa, SLOTS } from './oa.js'
 import { refreshErrorClass, refreshErrorText, refreshFailure } from './refresh-error.js'
 import { createSessionRecovery, createOaReadonlyFetch } from './oa-readonly.js'
+import { writeJsonAtomic } from './json-file.js'
 
 const USER = process.env.MYUSERNAME
 const PASS = process.env.PASSWORD
-const CONCURRENCY = Number(process.env.CONCURRENCY || 6)
+const configuredConcurrency = Number(process.env.CONCURRENCY ?? 6)
+const CONCURRENCY = Number.isSafeInteger(configuredConcurrency) && configuredConcurrency > 0 ? configuredConcurrency : 6
+if (process.env.CONCURRENCY !== undefined && configuredConcurrency !== CONCURRENCY) {
+  console.warn(`[refresh] CONCURRENCY=${process.env.CONCURRENCY} 无效，已使用默认值 6（须为正整数）`)
+}
 const CACHE_FILE = path.join(ROOT, 'server/data/snapshot.json')
 const SESSION_FILE = path.join(ROOT, 'server/data/session.json')
 
@@ -75,7 +80,7 @@ const sessionRecovery = createSessionRecovery({
 function persistSession() {
   try {
     fs.mkdirSync(path.dirname(SESSION_FILE), { recursive: true })
-    fs.writeFileSync(SESSION_FILE, JSON.stringify({ ...session, cookie: session.cookie }, null, 0), 'utf8')
+    writeJsonAtomic(SESSION_FILE, { ...session, cookie: session.cookie })
   } catch (err) {
     console.warn(`[auth] 会话写入失败：${err.message}`)
   }
@@ -139,7 +144,7 @@ export function sessionInfo() {
 function persist(data) {
   try {
     fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true })
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(data), 'utf8')
+    writeJsonAtomic(CACHE_FILE, data)
   } catch (err) {
     console.warn(`[cache] 快照写入失败：${err.message}`)
   }

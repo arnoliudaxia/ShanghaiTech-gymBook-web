@@ -11,7 +11,7 @@ import { createDevAutoLogin } from './dev-auto-login.js'
 
 const PORT = Number(process.env.GYMBOOK_PORT || process.env.PORT || 8787)
 const production = process.env.NODE_ENV === 'production'
-// Proxy trust also controls client IP for rate limiting, independent of TLS enforcement.
+// Proxy trust controls the client IP recorded in the login audit, not HTTPS enforcement.
 const trustProxy = process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY ? process.env.TRUST_PROXY.split(',').map(s => s.trim()).filter(Boolean) : false
 const scheduler = startScheduler({ handler: () => refresh({ trigger: 'cron' }) })
 // 会话寿命可配：只延长内存会话与 cookie 的存活时间，不写任何凭据到磁盘。

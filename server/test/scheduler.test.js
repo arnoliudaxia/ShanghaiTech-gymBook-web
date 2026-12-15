@@ -2,10 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { startScheduler } from '../src/scheduler.js'
+import { parseDuration, startScheduler } from '../src/scheduler.js'
 
 const cronFile = fileURLToPath(new URL('../../cron.txt', import.meta.url))
 const originalRule = '* * * * *'
+
+test('parseDuration treats bare numbers as seconds and explicit units consistently', () => {
+  assert.equal(parseDuration('600'), 600)
+  assert.equal(parseDuration('15'), 15)
+  assert.equal(parseDuration('15m'), 900)
+  assert.equal(parseDuration('2h'), 7200)
+  assert.throws(() => parseDuration(''), /无法解析刷新间隔/)
+})
 
 // 全部 I/O 与 timeout 均为内存替身；保留已取消回调以模拟已经进入事件队列的旧任务。
 function setup(t, handler) {

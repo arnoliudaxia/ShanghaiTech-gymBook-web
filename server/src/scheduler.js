@@ -14,7 +14,7 @@ export function parseDuration(input) {
   const m = String(input).trim().match(/^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs)?$/i)
   if (!m) throw new Error(`无法解析刷新间隔: ${input}（示例：10m / 600s / 1h）`)
   const n = Number(m[1])
-  const unit = (m[2] || 'm').toLowerCase()
+  const unit = (m[2] || 's').toLowerCase()
   return unit.startsWith('h') ? n * 3600 : unit.startsWith('s') ? n : n * 60
 }
 
@@ -109,7 +109,7 @@ export function startScheduler({ handler, onLog = console.log } = {}) {
   }
 
   if (!rules.length) {
-    onLog('[cron] 没有有效规则，自动刷新已禁用（仅支持手动刷新）')
+    onLog('[cron] 没有有效规则，自动刷新已禁用（仅保留现有快照与 CLI 手动采集）')
     return { rules, source, stop() {}, describe: () => [] }
   }
 
