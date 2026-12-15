@@ -313,7 +313,6 @@ async function confirmBooking() {
       </template>
       <div v-else class="selection-empty">
         <strong>选择有空闲场地的时段，查看具体场地</strong>
-        <span>数量为该时段实际空闲场地数，不代表预约成功。</span>
       </div>
       <p v-if="feedback" class="book-feedback" :class="feedbackTone" role="status">{{ feedback }}</p>
       <p v-if="!(bookingVenue && target)" class="selection-note">以 OA 明确结果为准，不自动重复提交</p>

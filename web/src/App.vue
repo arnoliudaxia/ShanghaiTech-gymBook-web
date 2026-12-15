@@ -77,7 +77,7 @@ onBeforeUnmount(() => { stopAuth?.(); disposed = true; clearInterval(pollTimer);
   <a class="skip-link" href="#main-content">跳至主要内容</a>
   <div class="page-shell">
     <header class="site-header" id="top">
-      <h1 class="brand-name"><i class="stripes" aria-hidden="true"></i>上科大场馆空闲</h1>
+      <h1 class="brand-name"><i class="stripes" aria-hidden="true"></i>上科大体育场馆预约</h1>
       <nav><a href="#main-content">场地预约</a><a href="#applications">我的预约</a></nav>
       <span class="sync-status" :title="'数据更新于 ' + updatedAt + ' · 每 30 秒同步'">↻ {{ networkError ? '同步失败' : '更新 ' + updatedAt.slice(-8) }}</span>
       <AccountPanel />

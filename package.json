@@ -2,7 +2,7 @@
   "name": "gymbook-web",
   "private": true,
   "version": "1.0.0",
-  "description": "上科大场馆空闲看板 · Vue 3 + Node.js",
+  "description": "上科大体育场馆预约 · Vue 3 + Node.js",
   "scripts": {
     "setup": "npm install --include=dev && npm --prefix server install --include=dev && npm --prefix web install --include=dev",
     "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
